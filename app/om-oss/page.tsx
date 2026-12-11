@@ -1,161 +1,84 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useLanguage } from '../../lib/useLanguage';
+import { FF_CSS } from '../components/ffStil';
+import Nav from '../components/Nav';
+import Bunn from '../components/Bunn';
+import { lesKurvAntall } from '../components/Bestill';
 
 export default function OmOss() {
   const { lang, setLang } = useLanguage();
-  const T = lang === 'en';
+  const en = lang === 'en';
+  const [kurvAntall, setKurvAntall] = useState(0);
+
+  useEffect(() => { setKurvAntall(lesKurvAntall()); }, []);
+
   return (
-    <div style={{ fontFamily: "'DM Sans', sans-serif", background: '#fafaf8', minHeight: '100vh' }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=DM+Sans:wght@300;400;500&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #fafaf8; }
-        .rnav {
-          position: sticky; top: 0; z-index: 100;
-          background: rgba(250,250,248,0.92);
-          backdrop-filter: blur(12px);
-          border-bottom: 1px solid #e8e8e4;
-          padding: 0 48px; height: 64px;
-          display: flex; align-items: center; justify-content: space-between;
-        }
-        .rlogo {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 22px; font-weight: 600; color: #1a1a18;
-          text-decoration: none;
-        }
-        .rlogo span { color: #1D9E75; }
-        .rback { font-size: 13px; color: #666; text-decoration: none; }
-        .rback:hover { color: #1a1a18; }
-        .hero {
-          border-bottom: 1px solid #e8e8e4;
-          padding: 80px 48px;
-          max-width: 1100px; margin: 0 auto;
-        }
-        .hero-tag {
-          font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
-          color: #1D9E75; font-weight: 500; margin-bottom: 20px;
-        }
-        .hero-h1 {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 52px; font-weight: 600; line-height: 1.1;
-          color: #1a1a18; margin-bottom: 24px; max-width: 600px;
-        }
-        .hero-p {
-          font-size: 15px; color: #777; line-height: 1.8;
-          max-width: 520px; font-weight: 300;
-        }
-        .rcontainer { max-width: 1100px; margin: 0 auto; padding: 64px 48px; }
-        .grid {
-          display: grid; grid-template-columns: 1fr 1fr 1fr;
-          gap: 1px; background: #e8e8e4;
-          border: 1px solid #e8e8e4; border-radius: 12px;
-          overflow: hidden; margin-bottom: 64px;
-        }
-        .grid-item {
-          background: #fafaf8; padding: 32px 28px;
-          display: flex; flex-direction: column; gap: 12px;
-        }
-        .grid-icon { font-size: 24px; }
-        .grid-title { font-family: 'Cormorant Garamond', serif; font-size: 20px; font-weight: 600; color: #1a1a18; }
-        .grid-text { font-size: 13px; color: #888; line-height: 1.7; font-weight: 300; }
-        .story {
-          display: grid; grid-template-columns: 1fr 1fr;
-          gap: 64px; align-items: center; margin-bottom: 64px;
-          padding-bottom: 64px; border-bottom: 1px solid #e8e8e4;
-        }
-        .story-tag {
-          font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
-          color: #1D9E75; font-weight: 500; margin-bottom: 16px;
-        }
-        .story-title {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 32px; font-weight: 600; color: #1a1a18;
-          margin-bottom: 16px; line-height: 1.2;
-        }
-        .story-text { font-size: 14px; color: #777; line-height: 1.8; font-weight: 300; }
-        .story-img {
-          background: #f4f4f0; border-radius: 12px;
-          aspect-ratio: 1; display: flex; align-items: center;
-          justify-content: center; font-size: 80px;
-          border: 1px solid #e8e8e4;
-        }
-        .cta {
-          text-align: center; padding: 64px 48px;
-          background: #f4f4f0; border-radius: 12px;
-        }
-        .cta-title {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 36px; font-weight: 600; color: #1a1a18;
-          margin-bottom: 16px;
-        }
-        .cta-text { font-size: 14px; color: #888; margin-bottom: 28px; font-weight: 300; }
-        .cta-btn {
-          background: #1a1a18; color: #fafaf8;
-          border: none; border-radius: 8px;
-          padding: 13px 28px; font-size: 14px; font-weight: 500;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-          text-decoration: none; display: inline-block;
-        }
-      `}</style>
-
-      <nav className="rnav">
-        <a href="/" className="rlogo">Fjord<span>Fur</span></a>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div style={{ display: 'flex', gap: '3px', background: '#f0f0ec', borderRadius: '6px', padding: '3px' }}>
-            {(['no', 'en'] as const).map(l => (
-              <button key={l} onClick={() => setLang(l)} style={{ background: lang === l ? '#1a1a18' : 'transparent', color: lang === l ? '#fafaf8' : '#888', border: 'none', borderRadius: '4px', padding: '4px 9px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', fontFamily: "'DM Sans', sans-serif", letterSpacing: '0.06em' }}><img src={l === 'no' ? '/flag-no.svg' : '/flag-gb.svg'} alt={l} style={{ width: '18px', height: '13px', borderRadius: '2px' }} /> {l.toUpperCase()}</button>
-            ))}
-          </div>
-          <a href="/" className="rback">← {T ? 'Back to store' : 'Tilbake til butikken'}</a>
-        </div>
-      </nav>
-
-      <div className="hero">
-        <p className="hero-tag">{T ? 'About us' : 'Om oss'}</p>
-        <h1 className="hero-h1">{T ? 'We love pets as much as you do' : 'Vi elsker kjæledyr like mye som deg'}</h1>
-        <p className="hero-p">{T ? 'FjordFur was started by pet owners who wanted to make it easy to find great products at fair prices — delivered straight to your door.' : 'FjordFur ble startet av kjæledyreiere som ville gjøre det enkelt å finne gode produkter til rimelige priser — levert rett hjem til deg i Norge.'}</p>
+    <div className="ff">
+      <style>{FF_CSS}</style>
+      <div className="topp">
+        <Nav lang={lang} setLang={setLang} kurvAntall={kurvAntall} />
       </div>
 
-      <div className="rcontainer">
-        <div className="grid">
-          <div className="grid-item">
-            <div className="grid-icon">🐾</div>
-            <div className="grid-title">{T ? 'Pets first' : 'Kjæledyr først'}</div>
-            <div className="grid-text">{T ? 'We only choose products we would use for our own pets. Quality and animal welfare are always our priority.' : 'Vi velger kun produkter vi selv ville brukt på våre egne kjæledyr. Kvalitet og dyrevelferd er alltid i fokus.'}</div>
-          </div>
-          <div className="grid-item">
-            <div className="grid-icon">💬</div>
-            <div className="grid-title">{T ? 'Friendly support' : 'God kundeservice'}</div>
-            <div className="grid-text">{T ? 'Questions? Reach us at contact.fjordfur@gmail.com — we respond within 1–2 business days.' : 'Ta kontakt på contact.fjordfur@gmail.com — vi svarer innen 1-2 virkedager.'}</div>
-          </div>
-          <div className="grid-item">
-            <div className="grid-icon">♻️</div>
-            <div className="grid-title">{T ? 'Easy shopping' : 'Enkel handel'}</div>
-            <div className="grid-text">{T ? '14-day returns, free shipping over NOK 499, and hassle-free refunds. We make online shopping safe and simple.' : '14 dagers angrerett, gratis frakt over 499 kr og enkel refusjon. Vi gjør det trygt og enkelt å handle online.'}</div>
-          </div>
-        </div>
+      <main>
+        <div className="side">
+          <h1>{en ? 'About FjordFur' : 'Om FjordFur'}</h1>
 
-        <div className="story">
-          <div>
-            <p className="story-tag">{T ? 'Our story' : 'Vår historie'}</p>
-            <h2 className="story-title">{T ? 'Started by pet owners, for pet owners' : 'Startet av kjæledyreiere, for kjæledyreiere'}</h2>
-            <p className="story-text">{T ? 'We started FjordFur because we found it hard to find quality pet products at fair prices. Our goal is simple — give pet owners access to the best products, delivered quickly and safely.' : 'Vi startet FjordFur fordi vi selv opplevde det som vanskelig å finne gode kjæledyrprodukter til fornuftige priser i Norge. Målet vårt er enkelt — gi norske kjæledyreiere tilgang til de beste produktene, levert raskt og trygt.'}</p>
-          </div>
-          <div className="story-img">🐕</div>
-        </div>
+          <section className="seksjon stille" style={{ paddingTop: 28 }}>
+            <p className="lede">{en
+              ? 'FjordFur makes personal portraits of dogs, cats and other pets. You upload a photo, the portrait is painted digitally in the style you choose, and we print it as a poster and send it to your door.'
+              : 'FjordFur lager personlige portretter av hunder, katter og andre kjæledyr. Du laster opp et bilde, portrettet males digitalt i stilen du velger, og vi trykker det som plakat og sender det hjem til deg.'}</p>
 
-        <div className="cta">
-          <h2 className="cta-title">{T ? 'Ready to shop?' : 'Klar til å handle?'}</h2>
-          <p className="cta-text">{T ? 'Explore our range of carefully selected pet products.' : 'Utforsk vårt sortiment av nøye utvalgte kjæledyrprodukter.'}</p>
-          <a href="/" className="cta-btn">{T ? 'See all products' : 'Se alle produkter'}</a>
-          <p style={{ fontSize: '13px', color: '#888', marginTop: '20px' }}>
-            {T ? 'Want tips and advice? ' : 'Vil du ha tips og råd? '}
-            <a href="/blogg" style={{ color: '#1D9E75', textDecoration: 'none', fontWeight: 500 }}>
-              {T ? 'Read our blog' : 'Les bloggen vår'}
-            </a>
-          </p>
+            <h3>{en ? 'You see it before you pay' : 'Du ser det før du betaler'}</h3>
+            <p>{en
+              ? 'Creating a portrait costs nothing. You see the finished result first, and pay only if you want it printed. We think that is the only fair way to sell something that is made for you alone.'
+              : 'Det koster ingenting å lage et portrett. Du ser det ferdige resultatet først, og betaler bare hvis du vil ha det trykket. Vi mener det er den eneste rimelige måten å selge noe som lages bare til deg.'}</p>
+
+            <h3>{en ? 'Open about how it is made' : 'Åpne om hvordan det lages'}</h3>
+            <p>{en
+              ? 'The portraits are created by an AI image model from your photo. No one draws them by hand. That is why a portrait is ready in about a minute, and why you can try several styles before you decide.'
+              : 'Portrettene lages av en KI-bildemodell ut fra bildet ditt. Ingen tegner dem for hånd. Derfor er et portrett klart på omtrent ett minutt, og derfor kan du prøve flere stiler før du bestemmer deg.'}</p>
+
+            <h3>{en ? 'Printed when you order' : 'Trykket når du bestiller'}</h3>
+            <p>{en
+              ? 'We keep no stock of posters. Each one is printed on matte paper when the order comes in, and normally arrives within 5–9 business days. If it arrives damaged or misprinted, we send a new one.'
+              : 'Vi har ikke plakater på lager. Hver plakat trykkes på matt papir når bestillingen kommer inn, og kommer normalt frem innen 5–9 virkedager. Kommer den frem skadet eller feiltrykket, sender vi en ny.'}</p>
+
+            <h3>{en ? 'Your photo stays yours' : 'Bildet ditt er ditt'}</h3>
+            <p>{en
+              ? 'The photo you upload is used only to create your portrait and is not stored afterwards. The finished portrait is kept for 30 days so you can order it, and then deleted. Details are in the '
+              : 'Bildet du laster opp brukes bare til å lage portrettet ditt, og lagres ikke etterpå. Det ferdige portrettet oppbevares i 30 dager slik at du kan bestille det, og slettes deretter. Detaljene står i '}
+              <a href="/personvern">{en ? 'privacy policy' : 'personvernerklæringen'}</a>.</p>
+          </section>
+
+          <section className="seksjon todelt">
+            <div>
+              <h2>{en ? 'Contact' : 'Kontakt'}</h2>
+              <p className="lede">
+                <a href="mailto:contact.fjordfur@gmail.com">contact.fjordfur@gmail.com</a>
+              </p>
+              <p>{en
+                ? 'We reply within 1–2 business days. Include the order number if your question is about an order.'
+                : 'Vi svarer innen 1–2 virkedager. Ta med ordrenummeret hvis spørsmålet gjelder en bestilling.'}</p>
+            </div>
+            <div>
+              <h2>{en ? 'The company' : 'Selskapet'}</h2>
+              <p className="lede">{en ? 'FjordFur is a Norwegian online store. Org.nr. 930 795 593.' : 'FjordFur er en norsk nettbutikk. Org.nr. 930 795 593.'}</p>
+              <p>{en
+                ? 'Besides portraits we sell a small range of accessories for dogs and cats. Accessories have a 14-day right of withdrawal. Portraits are made to order and are exempt from it. '
+                : 'I tillegg til portretter selger vi et lite utvalg tilbehør til hund og katt. Tilbehør har 14 dagers angrerett. Portretter lages på bestilling og er unntatt fra den. '}
+                <a href="/vilkar">{en ? 'Terms' : 'Vilkår'}</a></p>
+            </div>
+          </section>
+
+          <div className="videre">
+            <a className="knapp primar" href="/">{en ? 'Create a portrait' : 'Lag et portrett'}</a>
+            <a href="/gave-til-dyreeier">{en ? 'Give one as a gift' : 'Gi et i gave'}</a>
+          </div>
         </div>
-      </div>
+      </main>
+
+      <Bunn lang={lang} />
     </div>
   );
 }
