@@ -1,5 +1,6 @@
 import { list, del } from '@vercel/blob';
 import { hentTall } from '../../../../lib/tall';
+import { harBlob } from '../../../../lib/lager';
 
 // Daglig jobb:
 // 1. Sletter portretter og trykkfiler 30 dager etter at de ble laget (lovet i personvernerklæringen).
@@ -9,7 +10,7 @@ const MAKS_ALDER_MS = 30 * 24 * 3600 * 1000;
 export const maxDuration = 60;
 
 async function ryddBilder(): Promise<number> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return 0;
+  if (!harBlob()) return 0;
   const grense = Date.now() - MAKS_ALDER_MS;
   let slettet = 0;
   let cursor: string | undefined;

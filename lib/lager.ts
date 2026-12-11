@@ -8,8 +8,12 @@ import path from 'node:path';
 
 const LOKAL_MAPPE = path.join(process.cwd(), '.lokalt-lager');
 
+/**
+ * Et tilkoblet Blob-lager gir enten en fast nøkkel (BLOB_READ_WRITE_TOKEN) eller,
+ * som er standard for nye lagre, bare en lager-ID som brukes sammen med Vercels OIDC-token.
+ */
 export function harBlob() {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 }
 
 export async function lagreFil(navn: string, data: Buffer, type: string, origin: string): Promise<string> {
@@ -23,7 +27,7 @@ export async function lagreFil(navn: string, data: Buffer, type: string, origin:
     return blob.url;
   }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Fillagring mangler: BLOB_READ_WRITE_TOKEN er ikke satt.');
+    throw new Error('Fillagring mangler: ingen Blob-lager er koblet til prosjektet.');
   }
   await mkdir(LOKAL_MAPPE, { recursive: true });
   await writeFile(path.join(LOKAL_MAPPE, navn), data);
