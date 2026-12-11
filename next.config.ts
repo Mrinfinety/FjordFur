@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
+// Rutene som behandler bilder med sharp. Biblioteket laster libvips fra en egen
+// pakke ved kjøring, og den filen må følge med funksjonen ut til Vercel.
+const SHARP_FILER = ['./node_modules/@img/sharp-libvips-linux-x64/**/*', './node_modules/@img/sharp-linux-x64/**/*'];
+
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    '/api/portrett/lag': SHARP_FILER,
+    '/api/webhook': SHARP_FILER,
+  },
   async headers() {
     return [
       {
