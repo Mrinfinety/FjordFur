@@ -4,8 +4,9 @@ import { useLanguage } from '../../../lib/useLanguage';
 import { FORMATER, STILER, type FormatId, type StilId } from '../../../lib/portrett';
 import { FF_CSS } from '../../components/ffStil';
 import Bestill, { lesKurvAntall } from '../../components/Bestill';
+import Nav from '../../components/Nav';
 
-export default function PortrettVisning({ portrett }: { portrett: { id: string; url: string; stil: StilId } | null }) {
+export default function PortrettVisning({ portrett, nede = false }: { portrett: { id: string; url: string; stil: StilId } | null; nede?: boolean }) {
   const { lang, setLang } = useLanguage();
   const en = lang === 'en';
   const [format, setFormat] = useState<FormatId>('30x40');
@@ -20,14 +21,7 @@ export default function PortrettVisning({ portrett }: { portrett: { id: string; 
     <div className="ff">
       <style>{FF_CSS}</style>
       <div className="vegg" style={{ minHeight: '100vh' }}>
-        <nav className="nav" aria-label={en ? 'Main' : 'Hovedmeny'}>
-          <a className="logo" href="/">Fjord<span>Fur</span></a>
-          <div className="nav-lenker">
-            <a href="/">{en ? 'New portrait' : 'Nytt portrett'}</a>
-            <button className="sprak" onClick={() => setLang(en ? 'no' : 'en')}>{en ? 'Norsk' : 'English'}</button>
-            <a href="/handlekurv" className="kurv">{en ? 'Cart' : 'Handlekurv'} ({kurvAntall})</a>
-          </div>
-        </nav>
+        <Nav lang={lang} setLang={setLang} kurvAntall={kurvAntall} />
 
         {portrett ? (
           <div className="enkel">
@@ -53,6 +47,16 @@ export default function PortrettVisning({ portrett }: { portrett: { id: string; 
               </p>
               <Bestill portrett={portrett} lang={lang} format={format} settFormat={setFormat} onKurv={setKurvAntall} />
             </div>
+          </div>
+        ) : nede ? (
+          <div className="utlopt">
+            <h1>{en ? 'We cannot show the portrait right now' : 'Vi får ikke vist portrettet akkurat nå'}</h1>
+            <p>
+              {en
+                ? 'Your portrait is still saved. Try again in a few minutes.'
+                : 'Portrettet ditt er fortsatt lagret. Prøv igjen om noen minutter.'}
+            </p>
+            <a className="knapp primar" href="">{en ? 'Try again' : 'Prøv igjen'}</a>
           </div>
         ) : (
           <div className="utlopt">
