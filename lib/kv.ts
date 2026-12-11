@@ -5,19 +5,34 @@
 const g = globalThis as unknown as { __ffMinne?: Map<string, { verdi: string; utlop: number }> };
 const minne = (g.__ffMinne ??= new Map<string, { verdi: string; utlop: number }>());
 
+/**
+ * Adresse og nøkkel til databasen. En Upstash-database koblet til i Vercel gir enten
+ * UPSTASH_REDIS_REST_* eller de eldre KV_REST_API_*-navnene. De nye navnene går foran,
+ * slik at en ny database ikke blir stående i skyggen av gamle variabler.
+ */
+function kvMiljo(): { url: string; nokkel: string } | null {
+  const par: [string | undefined, string | undefined][] = [
+    [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN],
+  ];
+  for (const [url, nokkel] of par) if (url && nokkel) return { url, nokkel };
+  return null;
+}
+
 function harKv() {
-  return Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
+  return kvMiljo() !== null;
 }
 
 async function kommando(args: (string | number)[]): Promise<any> {
   // Ett nytt forsøk dekker korte nettverkshikk. Varer feilen, kastes den videre.
+  const miljo = kvMiljo()!;
   let sisteFeil: unknown;
   for (let forsok = 0; forsok < 2; forsok++) {
     try {
-      const res = await fetch(process.env.KV_REST_API_URL!, {
+      const res = await fetch(miljo.url, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
+          Authorization: `Bearer ${miljo.nokkel}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(args),
