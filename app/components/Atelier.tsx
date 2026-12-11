@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from '../../lib/useLanguage';
 import { STILER, FORMATER, type StilId, type FormatId } from '../../lib/portrett';
+import { VEGG_EKSEMPLER, STIL_EKSEMPLER, eksempelBilde, eksempelLite, type Eksempel } from '../../lib/eksempler';
 import Nav from './Nav';
 import Bestill, { tellKlient, lesKurvAntall, type BesokHendelse } from './Bestill';
 
@@ -74,11 +75,25 @@ interface Props {
   startStil?: StilId;
   /** Hvilken inngang besøket telles på, så vi ser hvilke sider som fører til salg. */
   hendelse?: BesokHendelse;
+  /** Eksempelportrettene som henger i rammen før den besøkende har valgt et eget bilde. */
+  eksempler?: Eksempel[];
 }
 
+/** Hvor lenge hvert eksempel henger i rammen før neste tar over. */
+const BYTT_ETTER_MS = 5200;
+
 /** Veggen med rammen og de tre stegene: bilde, stil, portrett. Brukes på forsiden og anledningssidene. */
-export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'olje', hendelse = 'besok' }: Props) {
+export default function Atelier({
+  lang, setLang, tittel, ingress, startStil = 'olje', hendelse = 'besok', eksempler = VEGG_EKSEMPLER,
+}: Props) {
   const en = lang === 'en';
+
+  // Rammen viser utvalget først, og deretter stileksemplene som ikke allerede er med,
+  // slik at et klikk på en stil kan vise akkurat den stilen.
+  const iRammen = [
+    ...eksempler,
+    ...Object.values(STIL_EKSEMPLER).filter(s => !eksempler.some(e => e.fil === s.fil)),
+  ];
 
   const [fase, setFase] = useState<Fase>('tom');
   const [bilde, setBilde] = useState<Blob | null>(null);
@@ -90,12 +105,37 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
   const [malerSteg, setMalerSteg] = useState(0);
   const [kurvAntall, setKurvAntall] = useState(0);
   const [drar, setDrar] = useState(false);
+  const [vis, setVis] = useState(0);
+  const [montert, setMontert] = useState(false);
+  const [holdt, setHoldt] = useState(false);
+  const [valgtSelv, setValgtSelv] = useState(false);
   const filInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setKurvAntall(lesKurvAntall());
     tellKlient(hendelse);
+    setMontert(true);
   }, []);
+
+  // Eksemplene bytter av seg selv til den besøkende velger ett, peker på rammen eller har bedt om mindre bevegelse.
+  useEffect(() => {
+    if (fase !== 'tom' || holdt || valgtSelv || eksempler.length < 2) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setVis(v => (v + 1) % eksempler.length), BYTT_ETTER_MS);
+    return () => clearInterval(t);
+  }, [fase, holdt, valgtSelv, eksempler.length]);
+
+  function visEksempel(i: number) {
+    setVis(i);
+    setValgtSelv(true);
+  }
+
+  function velgStil(id: StilId) {
+    setStil(id);
+    if (fase !== 'tom') return;
+    const i = iRammen.findIndex(e => e.fil === STIL_EKSEMPLER[id].fil);
+    if (i >= 0) visEksempel(i);
+  }
 
   useEffect(() => {
     if (fase !== 'maler') return;
@@ -146,6 +186,14 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
   const valgtFormat = FORMATER.find(f => f.id === format)!;
   const visStil = STILER.find(s => s.id === (fase === 'ferdig' && portrett ? portrett.stil : stil))!;
   const stilEndret = fase === 'ferdig' && portrett && portrett.stil !== stil;
+  const eksempel = iRammen[vis] || iRammen[0];
+  const eksStil = STILER.find(s => s.id === eksempel.stil)!;
+  const eksTekst = (e: Eksempel) => {
+    const s = STILER.find(x => x.id === e.stil)!;
+    return en
+      ? `Example portrait: ${s.navnEn.toLowerCase()} of a ${e.dyr.en}`
+      : `Eksempelportrett: ${s.navn.toLowerCase()} av en ${e.dyr.no}`;
+  };
 
   return (
     <header className="vegg" id="topp">
@@ -154,10 +202,19 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
       <div className="atelier">
         <div className="intro">
           <h1>{tittel[lang]}</h1>
+        </div>
+
+        <div className="under">
           <p className="ingress">{ingress[lang]}</p>
         </div>
 
-        <div className="ramme-kol">
+        <div
+          className="ramme-kol"
+          onMouseEnter={() => setHoldt(true)}
+          onMouseLeave={() => setHoldt(false)}
+          onFocus={() => setHoldt(true)}
+          onBlur={() => setHoldt(false)}
+        >
           <div
             className={`ramme${drar ? ' drar' : ''}`}
             onDragOver={e => { e.preventDefault(); setDrar(true); }}
@@ -166,10 +223,24 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
           >
             <div className="passepartout">
               <div className="lerret">
+                {fase === 'tom' && iRammen.map((e, i) => (i === 0 || montert) && (
+                  <img
+                    key={e.fil}
+                    src={eksempelBilde(e)}
+                    alt={i === vis ? eksTekst(e) : ''}
+                    aria-hidden={i !== vis}
+                    className={`eks${i === vis ? ' synlig' : ''}`}
+                    width={840}
+                    height={1120}
+                    fetchPriority={i === 0 ? 'high' : 'low'}
+                  />
+                ))}
                 {fase === 'tom' && (
                   <button className="slipp" onClick={() => filInput.current?.click()}>
-                    <span className="slipp-tittel">{en ? 'Choose a photo of your pet' : 'Velg et bilde av dyret ditt'}</span>
-                    <span className="slipp-hjelp">{en ? 'or drop it here' : 'eller slipp det her'}</span>
+                    <span className="slipp-felt">
+                      <span className="slipp-tittel">{en ? 'Choose a photo of your pet' : 'Velg et bilde av dyret ditt'}</span>
+                      <span className="slipp-hjelp">{en ? 'or drop it here' : 'eller slipp det her'}</span>
+                    </span>
                   </button>
                 )}
                 {fase !== 'tom' && fase !== 'ferdig' && bildeUrl && (
@@ -191,9 +262,24 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
             {fase === 'ferdig'
               ? `${en ? visStil.navnEn : visStil.navn}, ${valgtFormat.navn}`
               : fase === 'tom'
-                ? (en ? 'Your portrait hangs here' : 'Her henger portrettet ditt')
+                ? (en ? `Example: ${eksStil.navnEn.toLowerCase()}` : `Eksempel: ${eksStil.navn.toLowerCase()}`)
                 : (en ? 'Your photo' : 'Bildet ditt')}
           </p>
+          {fase === 'tom' && eksempler.length > 1 && (
+            <div className="eks-valg" role="group" aria-label={en ? 'Example portraits' : 'Eksempelportretter'}>
+              {eksempler.map((e, i) => (
+                <button
+                  key={e.fil}
+                  className={i === vis ? 'valgt' : ''}
+                  aria-pressed={i === vis}
+                  aria-label={eksTekst(e)}
+                  onClick={() => visEksempel(i)}
+                >
+                  <img src={eksempelLite(e)} alt="" width={44} height={56} />
+                </button>
+              ))}
+            </div>
+          )}
           {fase === 'ferdig' && (
             <p className="vannmerke-note">
               {en ? 'The FjordFur watermark is not printed.' : 'FjordFur-merket kommer ikke med på trykket.'}
@@ -218,7 +304,7 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
                   ? 'Daylight, sharp, and the face clearly visible gives the best result.'
                   : 'Dagslys, skarpt og godt synlig ansikt gir best resultat.'}
               </p>
-              <button className="knapp sekundar" onClick={() => filInput.current?.click()} disabled={fase === 'maler'}>
+              <button className={`knapp ${fase === 'tom' ? 'primar' : 'sekundar'}`} onClick={() => filInput.current?.click()} disabled={fase === 'maler'}>
                 {fase === 'tom' ? (en ? 'Choose photo' : 'Velg bilde') : (en ? 'Change photo' : 'Bytt bilde')}
               </button>
             </li>
@@ -229,8 +315,8 @@ export default function Atelier({ lang, setLang, tittel, ingress, startStil = 'o
                 {STILER.map(s => (
                   <label key={s.id} className={`stil${stil === s.id ? ' valgt' : ''}`}>
                     <input type="radio" name="stil" value={s.id} checked={stil === s.id}
-                      onChange={() => setStil(s.id)} disabled={fase === 'maler'} />
-                    <span className={`prove prove-${s.id}`} aria-hidden="true" />
+                      onChange={() => velgStil(s.id)} disabled={fase === 'maler'} />
+                    <img className="prove" src={eksempelLite(STIL_EKSEMPLER[s.id])} alt="" width={44} height={56} />
                     <span className="stil-tekst">
                       <span className="stil-navn">{en ? s.navnEn : s.navn}</span>
                       <span className="stil-kort">{en ? s.kortEn : s.kort}</span>

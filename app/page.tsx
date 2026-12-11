@@ -1,6 +1,7 @@
 'use client';
 import { useLanguage } from '../lib/useLanguage';
-import { FORMATER } from '../lib/portrett';
+import { FORMATER, STILER } from '../lib/portrett';
+import { STIL_EKSEMPLER, eksempelBilde } from '../lib/eksempler';
 import { FF_CSS } from './components/ffStil';
 import Atelier from './components/Atelier';
 import Bunn from './components/Bunn';
@@ -37,6 +38,44 @@ export default function Forside() {
       <Atelier lang={lang} setLang={setLang} tittel={TITTEL} ingress={INGRESS} />
 
       <main>
+        <section className="seksjon" aria-labelledby="stil-tittel">
+          <h2 id="stil-tittel">{en ? 'One dog, four ways to hang on the wall' : 'Én hund, fire måter å henge på veggen'}</h2>
+          <p className="lede">
+            {en
+              ? 'Each style gives a different mood. Try as many as you like with your own photo before you decide.'
+              : 'Hver stil gir en egen stemning. Prøv så mange du vil med ditt eget bilde før du bestemmer deg.'}
+          </p>
+          <ul className="stilrekke">
+            {STILER.map(s => (
+              <li key={s.id}>
+                <figure>
+                  <img
+                    src={eksempelBilde(STIL_EKSEMPLER[s.id])}
+                    alt={en
+                      ? `Example portrait: ${s.navnEn.toLowerCase()} of a ${STIL_EKSEMPLER[s.id].dyr.en}`
+                      : `Eksempelportrett: ${s.navn.toLowerCase()} av en ${STIL_EKSEMPLER[s.id].dyr.no}`}
+                    width={840}
+                    height={1120}
+                    loading="lazy"
+                  />
+                  <figcaption>
+                    <strong>{en ? s.navnEn : s.navn}</strong>
+                    <span>{en ? s.kortEn : s.kort}</span>
+                  </figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
+          <p className="eks-note">
+            {en
+              ? 'The portraits on this page are examples we have made to show the styles. Yours is made from your own photo.'
+              : 'Portrettene på denne siden er eksempler vi har laget for å vise stilene. Ditt lages fra ditt eget bilde.'}
+          </p>
+          <div className="videre">
+            <a className="knapp primar" href="#topp">{en ? 'Try it with your own photo' : 'Prøv med ditt eget bilde'}</a>
+          </div>
+        </section>
+
         <section className="seksjon fakta" aria-labelledby="fakta-tittel">
           <h2 id="fakta-tittel">{en ? 'What you get' : 'Dette får du'}</h2>
           <div className="fakta-rutenett">

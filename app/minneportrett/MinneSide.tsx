@@ -3,6 +3,7 @@ import { useLanguage } from '../../lib/useLanguage';
 import { FORMATER } from '../../lib/portrett';
 import { FF_CSS } from '../components/ffStil';
 import Atelier from '../components/Atelier';
+import { MINNE_EKSEMPLER } from '../../lib/eksempler';
 import Bunn from '../components/Bunn';
 
 const TITTEL = { no: 'Til minne om en god venn', en: 'In memory of a good friend' };
@@ -21,7 +22,7 @@ export default function MinneSide() {
     <div className="ff">
       <style>{FF_CSS}</style>
 
-      <Atelier lang={lang} setLang={setLang} tittel={TITTEL} ingress={INGRESS} startStil="akvarell" hendelse="besok_minne" />
+      <Atelier lang={lang} setLang={setLang} tittel={TITTEL} ingress={INGRESS} startStil="akvarell" hendelse="besok_minne" eksempler={MINNE_EKSEMPLER} />
 
       <main>
         <section className="seksjon stille" aria-labelledby="bilde-tittel">
