@@ -5,6 +5,7 @@ import {
 } from '../../../lib/portrett';
 import { kvHent } from '../../../lib/kv';
 import { tell } from '../../../lib/tall';
+import { varsleEier } from '../../../lib/varsel';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' as any });
 
@@ -39,9 +40,18 @@ export async function POST(req: Request) {
 
     if (item?.portrettId) {
       const format = hentFormat(String(item.format));
-      const post = /^[a-z0-9]{6,20}$/.test(String(item.portrettId))
-        ? await kvHent<PortrettPost>(`portrett:${item.portrettId}`)
-        : null;
+      let post: PortrettPost | null = null;
+      if (/^[a-z0-9]{6,20}$/.test(String(item.portrettId))) {
+        try {
+          post = await kvHent<PortrettPost>(`portrett:${item.portrettId}`);
+        } catch (err) {
+          // Databasen svarer ikke. Da er portrettet ikke utløpt, vi får bare ikke hentet det.
+          console.error('Kassen får ikke hentet portrettet:', err);
+          await varsleEier('database', 'Butikken får ikke kontakt med databasen',
+            'En kunde prøvde å gå til kassen, men portrettet kunne ikke hentes fra databasen. Ingen får betalt før dette er rettet.');
+          return Response.json({ error: en ? 'Checkout is unavailable right now. Your portrait is saved, please try again in a few minutes.' : 'Kassen er ikke tilgjengelig akkurat nå. Portrettet ditt er lagret, prøv igjen om noen minutter.' }, { status: 503 });
+        }
+      }
       if (!format || !post) {
         return Response.json({ error: en ? 'A portrait in your cart has expired. Please create it again.' : 'Et portrett i handlekurven er utløpt. Lag det på nytt.' }, { status: 400 });
       }
@@ -81,37 +91,46 @@ export async function POST(req: Request) {
   const fraktNok = totalNok >= FRI_FRAKT_GRENSE ? 0 : FRAKT_PRIS;
   const origin = new URL(req.url).origin;
 
-  const session = await stripe.checkout.sessions.create({
-    phone_number_collection: { enabled: true },
-    locale: en ? 'en' : 'nb',
-    line_items: [
-      ...linjer.map(l => ({
-        price_data: {
-          currency: 'nok',
-          product_data: { name: l.navn, ...(l.bilde ? { images: [l.bilde] } : {}) },
-          unit_amount: l.pris * 100,
-        },
-        quantity: l.antall,
-      })),
-      ...(fraktNok > 0 ? [{
-        price_data: {
-          currency: 'nok',
-          product_data: { name: en ? 'Shipping' : 'Frakt' },
-          unit_amount: fraktNok * 100,
-        },
-        quantity: 1,
-      }] : []),
-    ],
-    metadata: {
-      lang: en ? 'en' : 'no',
-      cj_items: cjMeta,
-      portrett_items: portrettMeta,
-    },
-    mode: 'payment',
-    shipping_address_collection: { allowed_countries: [...LEVERINGSLAND] },
-    success_url: `${origin}/takk`,
-    cancel_url: `${origin}/handlekurv`,
-  });
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.create({
+      phone_number_collection: { enabled: true },
+      locale: en ? 'en' : 'nb',
+      line_items: [
+        ...linjer.map(l => ({
+          price_data: {
+            currency: 'nok',
+            product_data: { name: l.navn, ...(l.bilde ? { images: [l.bilde] } : {}) },
+            unit_amount: l.pris * 100,
+          },
+          quantity: l.antall,
+        })),
+        ...(fraktNok > 0 ? [{
+          price_data: {
+            currency: 'nok',
+            product_data: { name: en ? 'Shipping' : 'Frakt' },
+            unit_amount: fraktNok * 100,
+          },
+          quantity: 1,
+        }] : []),
+      ],
+      metadata: {
+        lang: en ? 'en' : 'no',
+        cj_items: cjMeta,
+        portrett_items: portrettMeta,
+      },
+      mode: 'payment',
+      shipping_address_collection: { allowed_countries: [...LEVERINGSLAND] },
+      success_url: `${origin}/takk`,
+      cancel_url: `${origin}/handlekurv`,
+    });
+  } catch (err) {
+    // Uten betalingssiden kommer ingen penger inn, så eieren skal vite om det med en gang.
+    console.error('Stripe opprettet ikke betalingen:', err);
+    await varsleEier('kasse', 'Kunder kommer ikke til betaling',
+      `Stripe avviste da butikken prøvde å åpne betalingssiden: ${String(err).slice(0, 300)}`);
+    return Response.json({ error: en ? 'Checkout is unavailable right now. Please try again in a few minutes.' : 'Kassen er ikke tilgjengelig akkurat nå. Prøv igjen om noen minutter.' }, { status: 502 });
+  }
 
   await tell('kasse_startet');
   return Response.json({ url: session.url });

@@ -3,7 +3,8 @@ import { hentFormat, hentStil, gelatoUidFor, type PortrettPost } from '../../../
 import { kvHent, kvLagre, kvLaas, kvSlett } from '../../../lib/kv';
 import { lagTrykkfil } from '../../../lib/ai';
 import { lagreFil } from '../../../lib/lager';
-import { bestillTrykk, harGelato, type TrykkLinje } from '../../../lib/gelato';
+import type { TrykkLinje } from '../../../lib/gelato';
+import { lagreTrykkOrdre, sendTilTrykk, leggITrykkKo, trykkOppskrift, type TrykkOrdre } from '../../../lib/trykk';
 import { tell } from '../../../lib/tall';
 
 export const maxDuration = 120;
@@ -43,7 +44,7 @@ async function sendOrdreBekreftelse(session: any) {
   const totalNok = (session.amount_total / 100).toFixed(0);
   const ordreNr = `FF-${session.id.slice(-12)}`;
   const navn = customer.name || '';
-  const shipping = (session.shipping_details as any) || customer;
+  const shipping = (session.shipping_details || session.collected_information?.shipping_details || customer) as any;
   const adr = shipping?.address;
   const leveringsadresse = adr
     ? `${shipping.name || navn}<br>${adr.line1}${adr.line2 ? ', ' + adr.line2 : ''}<br>${adr.postal_code} ${adr.city}<br>${adr.country}`
@@ -150,7 +151,7 @@ async function sendOrdreBekreftelse(session: any) {
     </div>
   `;
 
-  await fetch('https://api.resend.com/emails', {
+  const svar = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
@@ -163,6 +164,7 @@ async function sendOrdreBekreftelse(session: any) {
       html,
     }),
   });
+  if (!svar.ok) throw new Error(`E-posttjenesten svarte ${svar.status}`);
 }
 
 async function getCJToken() {
@@ -249,7 +251,8 @@ async function bestillPortretter(session: any, origin: string): Promise<string |
   if (linjer.length === 0) return null;
 
   const fullSession = await stripe.checkout.sessions.retrieve(session.id) as any;
-  const shipping = fullSession.shipping_details as any;
+  // Nyere Stripe-versjoner legger leveringsadressen under collected_information.
+  const shipping = (fullSession.shipping_details || fullSession.collected_information?.shipping_details) as any;
   const customer = fullSession.customer_details as any;
   const adresse = shipping?.address || customer?.address;
   const ordreNr = `FF-${session.id.slice(-12)}`;
@@ -268,25 +271,31 @@ async function bestillPortretter(session: any, origin: string): Promise<string |
     trykk.push({ ref: `${ordreNr}-${i + 1}`, produktUid: gelatoUidFor(format), filUrl, antall: linje.qty });
   }
 
-  // Lagres uansett, så ordren kan sendes for hånd hvis trykkeriet ikke svarer.
-  await kvLagre(`trykk:${ordreNr}`, trykk, 90 * 24 * 3600);
+  const ordre: TrykkOrdre = {
+    ordreNr,
+    sessionId: session.id,
+    linjer: trykk,
+    mottaker: adresse ? {
+      navn: shipping?.name || customer?.name || '',
+      adresse1: adresse.line1 || '',
+      adresse2: adresse.line2 || '',
+      poststed: adresse.city || '',
+      postnummer: adresse.postal_code || '',
+      land: adresse.country || 'NO',
+      epost: customer?.email || '',
+      telefon: customer?.phone || '',
+    } : null,
+  };
+  // Lagres før sending, så ordren kan sendes på nytt hvis trykkeriet ikke svarer.
+  await lagreTrykkOrdre(ordre);
 
-  if (!harGelato()) {
-    throw new Error(`Gelato er ikke koblet til. Trykkfiler: ${trykk.map(t => t.filUrl).join(' , ')}`);
+  try {
+    return await sendTilTrykk(ordre);
+  } catch (err) {
+    // Den daglige jobben prøver igjen. Eieren får vite hva som skjedde og hvor filene ligger.
+    await leggITrykkKo(ordreNr, String(err)).catch(feil => console.error('Kunne ikke legge ordren i trykkøen:', feil));
+    throw new Error(`${String(err)} Butikken prøver å sende ordren på nytt hvert døgn.\n\n${trykkOppskrift(ordre)}`);
   }
-  if (!adresse) throw new Error('Mangler leveringsadresse');
-
-  const svar = await bestillTrykk(ordreNr, trykk, {
-    navn: shipping?.name || customer?.name || '',
-    adresse1: adresse.line1 || '',
-    adresse2: adresse.line2 || '',
-    poststed: adresse.city || '',
-    postnummer: adresse.postal_code || '',
-    land: adresse.country || 'NO',
-    epost: customer?.email || '',
-    telefon: customer?.phone || '',
-  });
-  return svar.id;
 }
 
 async function sendInternVarsel(session: any, problemer: string[]) {
@@ -295,10 +304,10 @@ async function sendInternVarsel(session: any, problemer: string[]) {
   const totalNok = (session.amount_total / 100).toFixed(0);
   const produkter = ordreLinjer(session).map(i => `${i.name} ×${i.qty}`).join(', ');
   const feilHtml = problemer.length
-    ? `<p style="color:#b3261e"><strong>Må følges opp for hånd:</strong></p><ul>${problemer.map(p => `<li>${p.replace(/</g, '&lt;')}</li>`).join('')}</ul>`
+    ? `<p style="color:#b3261e"><strong>Må følges opp for hånd:</strong></p><ul>${problemer.map(p => `<li>${p.replace(/</g, '&lt;').replace(/\n/g, '<br>')}</li>`).join('')}</ul>`
     : '';
 
-  await fetch('https://api.resend.com/emails', {
+  const svar = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
@@ -311,6 +320,19 @@ async function sendInternVarsel(session: any, problemer: string[]) {
       html: `<p><strong>${ordreNr}</strong> — NOK ${totalNok}</p><p>${customer?.name || ''} &lt;${customer?.email || ''}&gt;</p><p>${produkter}</p>${feilHtml}`,
     }),
   });
+  if (!svar.ok) throw new Error(`E-posttjenesten svarte ${svar.status}`);
+}
+
+/**
+ * Kjører et steg i ordrebehandlingen én gang per ordre. Hvis Stripe leverer hendelsen på
+ * nytt etter en delvis feil, hoppes stegene som alt er fullført over, slik at kunden ikke
+ * får to bekreftelser og trykkeriet ikke får to bestillinger.
+ */
+async function steg(sessionId: string, navn: string, kjor: () => Promise<void>) {
+  const nokkel = `steg:${sessionId}:${navn}`;
+  try { if (await kvHent<boolean>(nokkel)) return; } catch (err) { console.error('Kunne ikke lese stegmerke:', err); }
+  await kjor();
+  try { await kvLagre(nokkel, true, 30 * 24 * 3600); } catch (err) { console.error('Kunne ikke lagre stegmerke:', err); }
 }
 
 export async function POST(req: Request) {
@@ -340,8 +362,10 @@ export async function POST(req: Request) {
 
     const problemer: string[] = [];
 
-    await tell('kjop');
-    await tell('omsetning_kr', Math.round((session.amount_total || 0) / 100));
+    await steg(session.id, 'tall', async () => {
+      await tell('kjop');
+      await tell('omsetning_kr', Math.round((session.amount_total || 0) / 100));
+    });
 
     // Trengs av Gelato-webhooken for å sende sporing til riktig kunde.
     try {
@@ -354,21 +378,23 @@ export async function POST(req: Request) {
 
     if (cjLinjer(session).length > 0) {
       try {
-        const svar = await opprettCJOrdre(session.id);
-        if (svar?.result === false) problemer.push(`CJ avviste ordren: ${svar.message || JSON.stringify(svar).slice(0, 200)}`);
+        await steg(session.id, 'cj', async () => {
+          const svar = await opprettCJOrdre(session.id);
+          if (svar?.result === false) throw new Error(`CJ avviste ordren: ${svar.message || JSON.stringify(svar).slice(0, 200)}`);
+        });
       } catch (err) {
         console.error('Feil ved CJ-ordre:', err);
         problemer.push(`CJ-ordre feilet: ${String(err)}`);
       }
     }
     try {
-      await bestillPortretter(session, new URL(req.url).origin);
+      await steg(session.id, 'trykk', async () => { await bestillPortretter(session, new URL(req.url).origin); });
     } catch (err) {
       console.error('Feil ved portrettbestilling:', err);
       problemer.push(`Portrett ikke sendt til trykk: ${String(err)}`);
     }
     try {
-      await sendOrdreBekreftelse(session);
+      await steg(session.id, 'bekreftelse', () => sendOrdreBekreftelse(session));
     } catch (err) {
       console.error('Feil ved e-post:', err);
       problemer.push(`Ordrebekreftelse ikke sendt: ${String(err)}`);

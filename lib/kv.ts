@@ -118,3 +118,19 @@ export async function kvTall(nokkel: string): Promise<number> {
   const funnet = minne.get(nokkel);
   return funnet && funnet.utlop > Date.now() ? Number(funnet.verdi) || 0 : 0;
 }
+
+/** Alle nøkler som begynner med `prefiks`. Bare til små mengder, som køen av ventende ordre. */
+export async function kvNokler(prefiks: string): Promise<string[]> {
+  if (harKv()) {
+    const funnet: string[] = [];
+    let peker = '0';
+    do {
+      const [neste, nokler]: [string, string[]] = await kommando(['SCAN', peker, 'MATCH', `${prefiks}*`, 'COUNT', 200]);
+      peker = String(neste);
+      funnet.push(...nokler);
+    } while (peker !== '0');
+    return funnet;
+  }
+  const naa = Date.now();
+  return [...minne.entries()].filter(([nokkel, v]) => nokkel.startsWith(prefiks) && v.utlop > naa).map(([nokkel]) => nokkel);
+}

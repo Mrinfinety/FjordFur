@@ -1,10 +1,13 @@
 import { list, del } from '@vercel/blob';
 import { hentTall } from '../../../../lib/tall';
 import { harBlob } from '../../../../lib/lager';
+import { provTrykkKo } from '../../../../lib/trykk';
+import { varsleEier } from '../../../../lib/varsel';
 
 // Daglig jobb:
 // 1. Sletter portretter og trykkfiler 30 dager etter at de ble laget (lovet i personvernerklæringen).
 // 2. Sender ukerapport hver mandag til adressen i miljøvariabelen EIER_EPOST.
+// 3. Prøver på nytt å sende betalte ordre som trykkeriet ikke tok imot første gang.
 const MAKS_ALDER_MS = 30 * 24 * 3600 * 1000;
 
 export const maxDuration = 60;
@@ -58,7 +61,7 @@ async function sendUkerapport(mottaker: string) {
       <p style="font-size:12px;color:#888;margin-top:18px">Tallene gjelder de siste sju hele døgnene. Prosenten i parentes er endring fra uka før. «Portretter per kjøp» viser hvor mange gratis forhåndsvisninger hvert salg koster.</p>
     </div>`;
 
-  await fetch('https://api.resend.com/emails', {
+  const svar = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -67,7 +70,7 @@ async function sendUkerapport(mottaker: string) {
       subject: `FjordFur uke: ${uke.kjop} ordre, ${uke.omsetning_kr} kr`,
       html,
     }),
-  });
+  });  if (!svar.ok) throw new Error(`E-posttjenesten svarte ${svar.status}`);
 }
 
 export async function GET(req: Request) {
@@ -77,6 +80,17 @@ export async function GET(req: Request) {
 
   const resultat: Record<string, unknown> = {};
   try { resultat.slettet = await ryddBilder(); } catch (err) { console.error('Rydding feilet:', err); resultat.ryddFeil = String(err); }
+
+  try {
+    const ko = await provTrykkKo();
+    resultat.trykkSendt = ko.sendt;
+    resultat.trykkVenter = ko.venter.map(v => v.ordreNr);
+    if (ko.venter.length) {
+      await varsleEier('trykk-venter', `${ko.venter.length} betalt${ko.venter.length === 1 ? '' : 'e'} ordre venter på trykk`,
+        'Disse ordrene er betalt, men trykkeriet har ikke tatt imot dem. Butikken prøver igjen i morgen.\n\n' +
+        ko.venter.map(v => `${v.ordreNr}: ${v.feil}`).join('\n\n'));
+    }
+  } catch (err) { console.error('Trykkøen feilet:', err); resultat.trykkFeil = String(err); }
 
   if (new Date().getUTCDay() === 1) {
     const mottaker = process.env.EIER_EPOST;

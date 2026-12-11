@@ -1,4 +1,4 @@
-import { kvHent, kvLaas } from '../../../lib/kv';
+import { kvHent, kvLaas, kvSlett } from '../../../lib/kv';
 
 // Gelato kaller denne når en ordre får sporingsnummer. Vi sender sporingen videre til kunden.
 // Adressen som legges inn hos Gelato: https://fjordfur.com/api/gelato-webhook?hemmelig=<GELATO_WEBHOOK_SECRET>
@@ -25,7 +25,8 @@ export async function POST(req: Request) {
   if (!info?.epost) return Response.json({ mottatt: true });
 
   // Én e-post per sporingsnummer, selv om Gelato melder én gang per vare.
-  if (!(await kvLaas(`sporing-sendt:${ordreNr}:${sporingsnr}`, 90 * 24 * 3600))) {
+  const laas = `sporing-sendt:${ordreNr}:${sporingsnr}`;
+  if (!(await kvLaas(laas, 90 * 24 * 3600))) {
     return Response.json({ mottatt: true, duplikat: true });
   }
 
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       </div>
     </div>`;
 
-  await fetch('https://api.resend.com/emails', {
+  const svar = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -61,7 +62,14 @@ export async function POST(req: Request) {
       subject: en ? `Your portrait has shipped — ${ordreNr}` : `Portrettet ditt er sendt — ${ordreNr}`,
       html,
     }),
-  });
+  }).catch(() => null);
+
+  if (!svar?.ok) {
+    // Kunden fikk ikke sporingen. Slipp låsen og meld feil, så Gelato leverer hendelsen på nytt.
+    console.error('Sporings-e-post ble ikke sendt:', svar?.status ?? 'ingen kontakt');
+    await kvSlett(laas).catch(() => {});
+    return Response.json({ error: 'E-posten ble ikke sendt' }, { status: 502 });
+  }
 
   return Response.json({ mottatt: true });
 }
