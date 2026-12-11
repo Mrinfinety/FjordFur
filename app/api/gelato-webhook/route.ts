@@ -36,20 +36,20 @@ export async function POST(req: Request) {
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e8e4;border-radius:8px;overflow:hidden">
-      <div style="background:#1a1a18;padding:24px 32px">
-        <span style="font-family:Georgia,serif;font-size:22px;color:#ffffff">Fjord<span style="color:#1D9E75">Fur</span></span>
+      <div style="background:#1f4a4c;padding:24px 32px">
+        <span style="font-family:Georgia,serif;font-size:22px;color:#ffffff">Fjord<span style="color:#c9a45c">Fur</span></span>
       </div>
       <div style="padding:32px">
         <h1 style="font-family:Georgia,serif;font-size:24px;color:#1a1a18;margin:0 0 8px">
           ${en ? `Your portrait is on its way${fornavn ? ', ' + fornavn : ''}!` : `Portrettet ditt er på vei${fornavn ? ', ' + fornavn : ''}!`}
         </h1>
         <p style="color:#666;font-size:14px;margin:0 0 28px">${en ? 'Order number' : 'Ordrenummer'}: <strong>${ordreNr}</strong></p>
-        <div style="background:#eaf7f2;border:1px solid #c3e9d8;border-radius:6px;padding:24px;margin-bottom:28px;text-align:center">
+        <div style="background:#eef2ee;border:1px solid #d3dbd4;border-radius:6px;padding:24px;margin-bottom:28px;text-align:center">
           <p style="font-size:12px;color:#888;margin:0 0 6px">${en ? 'Tracking number' : 'Sporingsnummer'}</p>
           <p style="font-size:22px;font-weight:700;color:#1a1a18;margin:0 0 16px">${sporingsnr.replace(/[^A-Za-z0-9-]/g, '')}</p>
-          <a href="${lenke}" style="display:inline-block;background:#1D9E75;color:#ffffff;text-decoration:none;padding:11px 28px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Track the parcel' : 'Spor pakken'}</a>
+          <a href="${lenke}" style="display:inline-block;background:#d9472f;color:#ffffff;text-decoration:none;padding:11px 28px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Track the parcel' : 'Spor pakken'}</a>
         </div>
-        <p style="font-size:14px;color:#444;margin:0">${en ? 'Questions? Email' : 'Spørsmål? Send e-post til'} <a href="mailto:contact.fjordfur@gmail.com" style="color:#1D9E75">contact.fjordfur@gmail.com</a></p>
+        <p style="font-size:14px;color:#444;margin:0">${en ? 'Questions? Email' : 'Spørsmål? Send e-post til'} <a href="mailto:contact.fjordfur@gmail.com" style="color:#1f4a4c">contact.fjordfur@gmail.com</a></p>
       </div>
     </div>`;
 

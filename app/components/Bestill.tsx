@@ -15,7 +15,9 @@ interface KurvVare {
 }
 
 /** Anonym telling til butikkens egne tall. Feil her skal aldri merkes av kunden. */
-export function tellKlient(h: 'besok' | 'bilde_valgt' | 'lagt_i_kurv') {
+export type BesokHendelse = 'besok' | 'besok_gave' | 'besok_minne';
+
+export function tellKlient(h: BesokHendelse | 'bilde_valgt' | 'lagt_i_kurv') {
   try {
     fetch('/api/tall', { method: 'POST', body: JSON.stringify({ h }), keepalive: true }).catch(() => {});
   } catch {}

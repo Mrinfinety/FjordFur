@@ -726,8 +726,6 @@ export default function ProduktSide() {
                   });
                   const data = await res.json();
                   if (data.url) {
-                    localStorage.removeItem('fjordfur-cart');
-                    setHandlekurv([]);
                     window.location.href = data.url;
                   } else {
                     alert((lang === 'en' ? 'Error: ' : 'Feil: ') + JSON.stringify(data));

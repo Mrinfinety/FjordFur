@@ -1,4 +1,4 @@
-// Felles utseende for forsiden og portrettsiden.
+// Felles utseende for forsiden, anledningssidene, portrettsiden, handlekurven og takkesiden.
 export const FF_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,400..600,50&family=Figtree:wght@400;500;600&display=swap');
 
@@ -21,6 +21,7 @@ export const FF_CSS = `
 }
 .ff *, .ff *::before, .ff *::after { box-sizing: border-box; margin: 0; padding: 0; }
 .ff a { color: inherit; }
+.ff main a:not(.knapp), .ff .takk a:not(.knapp) { text-decoration: underline; text-underline-offset: 3px; }
 .ff :focus-visible { outline: 3px solid var(--messing); outline-offset: 3px; border-radius: 2px; }
 
 /* Veggen */
@@ -205,8 +206,8 @@ export const FF_CSS = `
 
 .ff .sporsmal h2 { margin-bottom: 20px; }
 .ff .sporsmal details { border-bottom: 1px solid #d3dbd4; max-width: 760px; }
-.ff .sporsmal summary { cursor: pointer; padding: 18px 0; font-weight: 600; font-size: 18px; list-style-position: outside; }
-.ff .sporsmal details p { padding: 0 0 20px; }
+.ff .sporsmal summary { cursor: pointer; padding: 18px 0; margin-left: 20px; font-weight: 600; font-size: 18px; list-style-position: outside; }
+.ff .sporsmal details p { padding: 0 0 20px 20px; }
 .ff .sporsmal a { text-underline-offset: 3px; }
 
 .ff .bunn {
@@ -245,8 +246,70 @@ export const FF_CSS = `
 .ff .utlopt { max-width: 620px; margin: 0 auto; padding: clamp(48px, 9vw, 120px) 0; }
 .ff .utlopt p { margin: 20px 0 28px; font-size: 18px; color: #d6dcd3; }
 
+/* Anledningssidene */
+.ff .seksjon .lede { font-size: 19px; margin-top: 18px; }
+.ff .seksjon p + p { margin-top: 14px; }
+.ff .rekke { list-style: none; counter-reset: rekke; display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(24px, 4vw, 56px); margin-top: 36px; }
+.ff .rekke > li { counter-increment: rekke; border-top: 2px solid var(--vegg); padding-top: 18px; }
+.ff .rekke > li::before { content: counter(rekke); display: block; font-family: var(--display); font-size: 36px; line-height: 1; color: var(--vegg); margin-bottom: 14px; }
+.ff .todelt { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 6vw, 96px); }
+.ff .todelt h2 { margin-bottom: 4px; }
+.ff .stille > * { max-width: 720px; }
+.ff .stille h2 + p { margin-top: 18px; }
+.ff .stille h3 { margin-top: 40px; }
+.ff .punkter { list-style: none; margin-top: 18px; display: grid; gap: 10px; max-width: 62ch; }
+.ff .punkter li { padding-left: 26px; position: relative; color: #33433f; }
+.ff .punkter + p { margin-top: 18px; }
+.ff .punkter li::before { content: ''; position: absolute; left: 2px; top: 0.62em; width: 12px; height: 2px; background: var(--messing); }
+.ff .videre { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin-top: 28px; }
+.ff .videre a:not(.knapp) { font-weight: 600; text-underline-offset: 4px; }
+.ff .knapp.omriss { background: transparent; color: var(--blekk); box-shadow: inset 0 0 0 1.5px var(--vegg); }
+.ff .knapp.omriss:hover { background: rgba(31,74,76,0.08); }
+
+/* Handlekurven */
+.ff .topp { background: linear-gradient(var(--vegg), var(--vegg-dyp)); color: #f3f1e8; padding: 0 clamp(20px, 5vw, 64px); }
+.ff .side { max-width: 1180px; margin: 0 auto; padding: clamp(32px, 5vw, 64px) 0 clamp(56px, 8vw, 104px); min-height: 60vh; }
+.ff .side h1 { font-size: clamp(32px, 4.4vw, 48px); max-width: none; }
+.ff .kurv-oppsett { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: clamp(28px, 5vw, 72px); align-items: start; margin-top: 28px; }
+.ff .varer { list-style: none; border-top: 1px solid #d3dbd4; }
+.ff .vare { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto; gap: 4px 20px; padding: 22px 0; border-bottom: 1px solid #d3dbd4; align-items: start; }
+.ff .vare-bilde { width: 72px; aspect-ratio: 3 / 4; object-fit: cover; display: block; margin: 5px; background: #e4e7df; box-shadow: 0 0 0 4px #fbfaf5, 0 0 0 5px #a88442; }
+.ff .vare.uten-bilde { grid-template-columns: minmax(0, 1fr) auto; }
+.ff .vare-navn { font-weight: 600; line-height: 1.35; }
+.ff .vare-info { font-size: 15px; color: var(--daempet); margin-top: 2px; }
+.ff .vare-pris { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ff .vare-valg { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+.ff .antall { display: inline-flex; align-items: center; border-radius: 4px; box-shadow: inset 0 0 0 1px #a9b6b0; background: #fbfaf5; }
+.ff .antall button { width: 42px; height: 42px; background: none; border: 0; font: inherit; font-size: 20px; line-height: 1; cursor: pointer; color: var(--blekk); border-radius: 4px; }
+.ff .antall button:hover:not(:disabled) { background: rgba(31,74,76,0.1); }
+.ff .antall button:disabled { opacity: 0.35; cursor: not-allowed; }
+.ff .antall span { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.ff .fjern { background: none; border: 0; font: inherit; font-size: 15px; color: var(--daempet); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 10px 0; }
+.ff .fjern:hover { color: var(--rogn-dyp); }
+.ff .sum { background: #fbfaf5; padding: clamp(20px, 3vw, 30px); box-shadow: inset 0 0 0 1px #d3dbd4; position: sticky; top: 24px; }
+.ff .sum h2 { font-family: var(--display); font-weight: 500; font-size: 22px; }
+.ff .sum dl { display: grid; grid-template-columns: 1fr auto; gap: 10px 0; margin: 18px 0 20px; font-variant-numeric: tabular-nums; }
+.ff .sum dd { text-align: right; padding-left: 16px; }
+.ff .sum .totalt { font-weight: 600; font-size: 20px; padding-top: 14px; border-top: 1px solid #d3dbd4; }
+.ff .sum .knapp { width: 100%; font-size: 17px; padding: 15px 24px; }
+.ff .sum-note { font-size: 14px; line-height: 1.5; color: var(--daempet); margin-top: 14px; }
+.ff .sum-note a { text-underline-offset: 3px; }
+.ff .frakt-hint { margin-top: 20px; padding: 12px 16px; background: #fbfaf5; border-left: 4px solid var(--messing); font-size: 16px; max-width: 62ch; }
+.ff .side .feil { margin: 0 0 16px; }
+.ff .tom-kurv { margin-top: 20px; max-width: 46ch; }
+.ff .tom-kurv p { color: #33433f; margin-bottom: 26px; font-size: 18px; }
+
+/* Takkesiden */
+.ff .takk { max-width: 640px; margin: 0 auto; padding: clamp(40px, 8vw, 104px) 0 clamp(24px, 4vw, 48px); }
+.ff .takk h1 { max-width: 14ch; }
+.ff .takk .steg { margin-top: 44px; }
+.ff .takk .steg > li::before { border-color: var(--messing); color: var(--messing); }
+.ff .takk .steg p { color: #d6dcd3; max-width: 46ch; }
+.ff .takk .videre { margin-top: 44px; }
+
 @media (max-width: 860px) {
-  .ff .anledninger, .ff .enkel { grid-template-columns: 1fr; }
+  .ff .anledninger, .ff .enkel, .ff .rekke, .ff .todelt, .ff .kurv-oppsett { grid-template-columns: 1fr; }
+  .ff .sum { position: static; }
   .ff .atelier { grid-template-columns: 1fr; grid-template-areas: "intro" "ramme" "verktoy"; }
   .ff .ramme-kol { position: static; margin-top: 32px; }
   .ff .ramme { width: min(100%, 340px); }
@@ -260,6 +323,11 @@ export const FF_CSS = `
   .ff .stiler { grid-template-columns: 1fr; }
   .ff .nav-lenker { gap: 12px; font-size: 14px; }
   .ff .kurv { padding: 6px 11px; }
+  .ff .vare { grid-template-columns: 70px minmax(0, 1fr); }
+  .ff .vare.uten-bilde { grid-template-columns: minmax(0, 1fr); }
+  .ff .vare.uten-bilde .vare-pris { grid-column: 1; }
+  .ff .vare-bilde { width: 60px; }
+  .ff .vare-pris { grid-column: 2; text-align: left; margin-top: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ff .lerret img.ferdig-bilde, .ff .pensel::after { animation: none; }

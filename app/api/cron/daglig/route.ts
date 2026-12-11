@@ -38,6 +38,8 @@ function endring(naa: number, forrige: number) {
 
 async function sendUkerapport(mottaker: string) {
   const [uke, forrige] = await Promise.all([hentTall(7), hentTall(7, 7)]);
+  // Alle inngangene til portrettmaleren regnes med når vi ser på hvor mange som går videre.
+  const besokAlle = uke.besok + uke.besok_gave + uke.besok_minne;
   const rad = (navn: string, verdi: string) =>
     `<tr><td style="padding:7px 0;border-bottom:1px solid #eee;color:#444">${navn}</td><td style="padding:7px 0;border-bottom:1px solid #eee;text-align:right;font-weight:600">${verdi}</td></tr>`;
 
@@ -48,11 +50,13 @@ async function sendUkerapport(mottaker: string) {
         ${rad('Omsetning', `${uke.omsetning_kr} kr${endring(uke.omsetning_kr, forrige.omsetning_kr)}`)}
         ${rad('Ordre', `${uke.kjop}${endring(uke.kjop, forrige.kjop)}`)}
         ${rad('Besøk på forsiden', `${uke.besok}${endring(uke.besok, forrige.besok)}`)}
-        ${rad('Valgte et bilde', `${uke.bilde_valgt} · ${prosent(uke.bilde_valgt, uke.besok)} av besøkene`)}
+        ${rad('Besøk på gavesiden', `${uke.besok_gave}${endring(uke.besok_gave, forrige.besok_gave)}`)}
+        ${rad('Besøk på minnesiden', `${uke.besok_minne}${endring(uke.besok_minne, forrige.besok_minne)}`)}
+        ${rad('Valgte et bilde', `${uke.bilde_valgt} · ${prosent(uke.bilde_valgt, besokAlle)} av besøkene`)}
         ${rad('Portretter laget', `${uke.portrett_laget}`)}
         ${rad('Lagt i handlekurven', `${uke.lagt_i_kurv} · ${prosent(uke.lagt_i_kurv, uke.portrett_laget)} av portrettene`)}
         ${rad('Gikk til betaling', `${uke.kasse_startet}`)}
-        ${rad('Kjøp per besøk', prosent(uke.kjop, uke.besok))}
+        ${rad('Kjøp per besøk', prosent(uke.kjop, besokAlle))}
         ${rad('Portretter per kjøp', uke.kjop > 0 ? (uke.portrett_laget / uke.kjop).toFixed(1).replace('.', ',') : '–')}
         ${rad('Bilder avvist i sjekken', `${uke.bilde_avvist}`)}
         ${rad('Portretter som feilet', `${uke.portrett_feilet}`)}

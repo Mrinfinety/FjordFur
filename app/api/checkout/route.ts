@@ -121,7 +121,8 @@ export async function POST(req: Request) {
       },
       mode: 'payment',
       shipping_address_collection: { allowed_countries: [...LEVERINGSLAND] },
-      success_url: `${origin}/takk`,
+      // Takkesiden tømmer handlekurven når den ser at betalingen er gjennomført.
+      success_url: `${origin}/takk?ordre={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/handlekurv`,
     });
   } catch (err) {

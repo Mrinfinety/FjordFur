@@ -57,8 +57,8 @@ async function sendOrdreBekreftelse(session: any) {
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e8e4;border-radius:8px;overflow:hidden">
 
-      <div style="background:#1a1a18;padding:24px 32px">
-        <span style="font-family:Georgia,serif;font-size:22px;color:#ffffff">Fjord<span style="color:#1D9E75">Fur</span></span>
+      <div style="background:#1f4a4c;padding:24px 32px">
+        <span style="font-family:Georgia,serif;font-size:22px;color:#ffffff">Fjord<span style="color:#c9a45c">Fur</span></span>
       </div>
 
       <div style="padding:32px">
@@ -92,26 +92,26 @@ async function sendOrdreBekreftelse(session: any) {
           </p>
         </div>
 
-        <div style="background:#eaf7f2;border:1px solid #c3e9d8;border-radius:6px;padding:20px;margin-bottom:28px;text-align:center">
+        <div style="background:#eef2ee;border:1px solid #d3dbd4;border-radius:6px;padding:20px;margin-bottom:28px;text-align:center">
           <p style="font-size:13px;color:#555;margin:0 0 6px">
             ${en
-              ? '📦 You will receive a separate email with your tracking number as soon as the package is dispatched.'
-              : '📦 Du mottar en egen e-post med sporingsnummer så snart pakken er sendt.'}
+              ? 'You will receive a separate email with your tracking number as soon as the package is dispatched.'
+              : 'Du mottar en egen e-post med sporingsnummer så snart pakken er sendt.'}
           </p>
           <p style="font-size:12px;color:#888;margin:0 0 14px">
             ${en ? 'Want to check delivery info in the meantime?' : 'Vil du se leveringsinformasjon i mellomtiden?'}
           </p>
-          <a href="https://fjordfur.com/sporing" style="display:inline-block;background:#1D9E75;color:#ffffff;text-decoration:none;padding:11px 28px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Tracking info →' : 'Sporingsinformasjon →'}</a>
+          <a href="https://fjordfur.com/sporing" style="display:inline-block;background:#d9472f;color:#ffffff;text-decoration:none;padding:11px 28px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Tracking information' : 'Sporingsinformasjon'}</a>
         </div>
 
         <div style="border-top:1px solid #e8e8e4;padding-top:24px;margin-bottom:24px">
           <p style="font-size:14px;color:#444;margin:0 0 8px"><strong>${en ? 'Questions?' : 'Spørsmål?'}</strong> ${en ? 'Contact us:' : 'Ta kontakt med oss:'}</p>
-          <p style="font-size:14px;color:#444;margin:0">${en ? 'Email' : 'E-post'}: <a href="mailto:contact.fjordfur@gmail.com" style="color:#1D9E75">contact.fjordfur@gmail.com</a></p>
+          <p style="font-size:14px;color:#444;margin:0">${en ? 'Email' : 'E-post'}: <a href="mailto:contact.fjordfur@gmail.com" style="color:#1f4a4c">contact.fjordfur@gmail.com</a></p>
           <p style="font-size:13px;color:#888;margin:6px 0 0">${en ? 'We respond within 1–2 business days.' : 'Vi svarer innen 1–2 virkedager.'}</p>
         </div>
 
         <div style="text-align:center;margin-bottom:28px">
-          <a href="https://fjordfur.com" style="display:inline-block;background:#1a1a18;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Back to fjordfur.com' : 'Se flere produkter på fjordfur.com'}</a>
+          <a href="https://fjordfur.com" style="display:inline-block;background:#1f4a4c;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:6px;font-size:13px;font-weight:600">${en ? 'Create another portrait' : 'Lag et portrett til'}</a>
         </div>
 
         <hr style="border:none;border-top:1px solid #e8e8e4;margin:0 0 24px">
@@ -146,7 +146,7 @@ async function sendOrdreBekreftelse(session: any) {
       </div>
 
       <div style="background:#f7f7f5;padding:16px 32px;border-top:1px solid #e8e8e4;text-align:center">
-        <p style="font-size:11px;color:#aaa;margin:0">© 2026 FjordFur — Premium pet supplies &nbsp;|&nbsp; <a href="https://fjordfur.com/personvern" style="color:#aaa">${en ? 'Privacy' : 'Personvern'}</a> &nbsp;|&nbsp; <a href="https://fjordfur.com/vilkar" style="color:#aaa">${en ? 'Terms' : 'Vilkår'}</a></p>
+        <p style="font-size:11px;color:#aaa;margin:0">© ${new Date().getFullYear()} FjordFur, ${en ? 'personal pet portraits' : 'personlige dyreportretter'} &nbsp;|&nbsp; <a href="https://fjordfur.com/personvern" style="color:#aaa">${en ? 'Privacy' : 'Personvern'}</a> &nbsp;|&nbsp; <a href="https://fjordfur.com/vilkar" style="color:#aaa">${en ? 'Terms' : 'Vilkår'}</a></p>
       </div>
     </div>
   `;

@@ -5,6 +5,8 @@ import { kvLeggTil, kvTall } from './kv';
 
 export const HENDELSER = [
   'besok',           // forsiden ble åpnet
+  'besok_gave',      // gavesiden ble åpnet
+  'besok_minne',     // minnesiden ble åpnet
   'bilde_valgt',     // et bilde ble valgt
   'portrett_laget',  // et portrett ble ferdig
   'bilde_avvist',    // bildesjekken stoppet bildet
@@ -19,7 +21,7 @@ export const HENDELSER = [
 export type Hendelse = (typeof HENDELSER)[number];
 
 /** Hendelser nettleseren selv får melde inn. Resten telles på serveren. */
-export const FRA_NETTLESER: Hendelse[] = ['besok', 'bilde_valgt', 'lagt_i_kurv'];
+export const FRA_NETTLESER: Hendelse[] = ['besok', 'besok_gave', 'besok_minne', 'bilde_valgt', 'lagt_i_kurv'];
 
 const LAGRES = 400 * 24 * 3600;
 
