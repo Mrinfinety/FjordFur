@@ -44,8 +44,25 @@ export async function POST(req: Request) {
   const dag = new Date().toISOString().slice(0, 10);
   const takBesokende = `tak:ip:${dag}:${ip}`;
   const takAlle = `tak:alle:${dag}`;
-  if (await kvTell(takBesokende, DOGN) > PER_BESOKENDE_PER_DOGN) return feil('tak_besokende', 429);
-  if (await kvTell(takAlle, DOGN) > TOTALT_PER_DOGN) return feil('tak_totalt', 429);
+  let overBesokende: boolean;
+  let overAlle: boolean;
+  try {
+    overBesokende = await kvTell(takBesokende, DOGN) > PER_BESOKENDE_PER_DOGN;
+    overAlle = await kvTell(takAlle, DOGN) > TOTALT_PER_DOGN;
+  } catch (err) {
+    // Uten databasen kan portrettet verken telles eller kjøpes, så vi stopper før det koster noe.
+    console.error('Databasen svarer ikke:', err);
+    await varsleEier(
+      'database',
+      'Butikken får ikke kontakt med databasen',
+      'Databasen (Upstash/KV) svarer ikke. Kundene får beskjed om å prøve senere, og ingen kan lage eller kjøpe portretter før dette er rettet.\n\n' +
+      `Feilen: ${String((err as { cause?: unknown })?.cause || err).slice(0, 300)}\n\n` +
+      'Sjekk at databasen finnes og er koblet til prosjektet under Storage i Vercel.',
+    );
+    return feil('ikke_satt_opp', 503);
+  }
+  if (overBesokende) return feil('tak_besokende', 429);
+  if (overAlle) return feil('tak_totalt', 429);
 
   const nokkel = gatewayNokkel(req);
   if (!nokkel && !erTestmodus(nokkel)) return feil('ikke_satt_opp', 503);

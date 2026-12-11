@@ -10,18 +10,28 @@ function harKv() {
 }
 
 async function kommando(args: (string | number)[]): Promise<any> {
-  const res = await fetch(process.env.KV_REST_API_URL!, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(args),
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new Error(`KV svarte ${res.status}`);
-  const data = await res.json();
-  return data.result;
+  // Ett nytt forsøk dekker korte nettverkshikk. Varer feilen, kastes den videre.
+  let sisteFeil: unknown;
+  for (let forsok = 0; forsok < 2; forsok++) {
+    try {
+      const res = await fetch(process.env.KV_REST_API_URL!, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(args),
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(`KV svarte ${res.status}`);
+      const data = await res.json();
+      return data.result;
+    } catch (err) {
+      sisteFeil = err;
+      if (forsok === 0) await new Promise(ferdig => setTimeout(ferdig, 200));
+    }
+  }
+  throw sisteFeil;
 }
 
 export async function kvHent<T>(nokkel: string): Promise<T | null> {

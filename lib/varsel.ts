@@ -4,6 +4,20 @@ import { kvLaas } from './kv';
 
 const PAUSE_MELLOM_VARSLER = 6 * 3600;
 
+// Brukes bare når databasen er nede: da holder hver serverinstans sin egen oversikt.
+const sistSendt = new Map<string, number>();
+
+async function faarSende(sak: string): Promise<boolean> {
+  try {
+    return await kvLaas(`varsel:${sak}`, PAUSE_MELLOM_VARSLER);
+  } catch {
+    const sist = sistSendt.get(sak) || 0;
+    if (Date.now() - sist < PAUSE_MELLOM_VARSLER * 1000) return false;
+    sistSendt.set(sak, Date.now());
+    return true;
+  }
+}
+
 function trygg(tekst: string) {
   return tekst.replace(/[&<>"]/g, t => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[t] as string));
 }
@@ -19,7 +33,7 @@ export async function varsleEier(sak: string, emne: string, tekst: string): Prom
     return;
   }
   try {
-    if (!(await kvLaas(`varsel:${sak}`, PAUSE_MELLOM_VARSLER))) return;
+    if (!(await faarSende(sak))) return;
     await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
