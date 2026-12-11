@@ -4,12 +4,13 @@ import { hentStil, type PortrettPost } from '../../../../lib/portrett';
 import { gatewayNokkel, erTestmodus, sjekkBilde, lagPortrett, lagForhandsvisning } from '../../../../lib/ai';
 import { lagreFil } from '../../../../lib/lager';
 import { kvLagre, kvTell } from '../../../../lib/kv';
+import { tell } from '../../../../lib/tall';
 
 export const maxDuration = 180;
 
 // Grenser som holder kostnaden under kontroll.
 const PER_BESOKENDE_PER_DOGN = Number(process.env.PORTRETT_TAK_PER_BESOKENDE || 6);
-const TOTALT_PER_DOGN = Number(process.env.PORTRETT_TAK_PER_DOGN || 300);
+const TOTALT_PER_DOGN = Number(process.env.PORTRETT_TAK_PER_DOGN || 150);
 const DOGN = 24 * 3600;
 const LAGRINGSTID = 30 * DOGN;
 
@@ -49,7 +50,10 @@ export async function POST(req: Request) {
   try {
     if (nokkel) {
       const sjekk = await sjekkBilde(jpeg, nokkel);
-      if (!sjekk.ok) return feil(sjekk.grunn || 'ingen_dyr', 422);
+      if (!sjekk.ok) {
+        await tell('bilde_avvist');
+        return feil(sjekk.grunn || 'ingen_dyr', 422);
+      }
     }
 
     const portrett = await lagPortrett(jpeg, stil, nokkel);
@@ -70,10 +74,12 @@ export async function POST(req: Request) {
       opprettet: Date.now(),
     };
     await kvLagre(`portrett:${id}`, post, LAGRINGSTID);
+    await tell('portrett_laget');
 
     return Response.json({ id, forhandsvisning: visningUrl, stil: stil.id });
   } catch (err) {
     console.error('Portrett feilet:', err);
+    await tell('portrett_feilet');
     return feil('generering_feilet', 502);
   }
 }

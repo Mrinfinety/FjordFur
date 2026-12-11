@@ -4,6 +4,7 @@ import {
   hentFormat, hentStil, FRI_FRAKT_GRENSE, FRAKT_PRIS, LEVERINGSLAND, type PortrettPost,
 } from '../../../lib/portrett';
 import { kvHent } from '../../../lib/kv';
+import { tell } from '../../../lib/tall';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' as any });
 
@@ -112,5 +113,6 @@ export async function POST(req: Request) {
     cancel_url: `${origin}/handlekurv`,
   });
 
+  await tell('kasse_startet');
   return Response.json({ url: session.url });
 }

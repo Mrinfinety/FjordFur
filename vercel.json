@@ -5,7 +5,7 @@
       "schedule": "0 8 * * *"
     },
     {
-      "path": "/api/cron/rydd",
+      "path": "/api/cron/daglig",
       "schedule": "30 3 * * *"
     }
   ]

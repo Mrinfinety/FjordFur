@@ -4,6 +4,7 @@ import { kvHent, kvLagre, kvLaas, kvSlett } from '../../../lib/kv';
 import { lagTrykkfil } from '../../../lib/ai';
 import { lagreFil } from '../../../lib/lager';
 import { bestillTrykk, harGelato, type TrykkLinje } from '../../../lib/gelato';
+import { tell } from '../../../lib/tall';
 
 export const maxDuration = 120;
 
@@ -338,6 +339,9 @@ export async function POST(req: Request) {
     if (!fikkLaas) return Response.json({ mottatt: true, duplikat: true });
 
     const problemer: string[] = [];
+
+    await tell('kjop');
+    await tell('omsetning_kr', Math.round((session.amount_total || 0) / 100));
 
     // Trengs av Gelato-webhooken for å sende sporing til riktig kunde.
     try {

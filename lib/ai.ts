@@ -75,8 +75,9 @@ export async function lagPortrett(jpeg: Buffer, stil: Stil, nokkel: string | nul
     images: [{ image_url: `data:image/jpeg;base64,${jpeg.toString('base64')}` }],
   };
   if (BILDEMODELL.startsWith('openai/')) {
-    kropp.size = '1024x1536';
-    kropp.quality = process.env.PORTRETT_KVALITET || 'high';
+    // 3:4 som plakatene, og stort nok til at 30 × 40 cm trykkes uten oppskalering av betydning.
+    kropp.size = process.env.PORTRETT_STORRELSE || '1536x2048';
+    kropp.quality = process.env.PORTRETT_KVALITET || 'medium';
   }
 
   const res = await fetch(`${GATEWAY}/images/edits`, {
@@ -100,7 +101,7 @@ export async function lagPortrett(jpeg: Buffer, stil: Stil, nokkel: string | nul
 
 /** Kun lokal testing: et tydelig «behandlet» bilde uten å kalle noen modell. */
 async function testPortrett(jpeg: Buffer, stil: Stil): Promise<Buffer> {
-  let b = sharp(jpeg).resize(1024, 1536, { fit: 'cover' });
+  let b = sharp(jpeg).resize(1536, 2048, { fit: 'cover' });
   if (stil.id === 'strek') b = b.greyscale().normalise().threshold(120);
   else if (stil.id === 'akvarell') b = b.blur(3).modulate({ brightness: 1.15, saturation: 0.8 });
   else if (stil.id === 'pop') b = b.modulate({ saturation: 2.2 }).median(9);

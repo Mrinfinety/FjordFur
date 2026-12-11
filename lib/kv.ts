@@ -1,7 +1,9 @@
 // Liten nøkkel/verdi-klient mot Upstash (Vercel KV) sitt REST-API.
 // Uten KV-nøkler (lokal utvikling) brukes et minnelager, så flyten kan testes.
 
-const minne = new Map<string, { verdi: string; utlop: number }>();
+// Lagt på globalThis slik at alle ruter i utviklingsserveren deler samme minnelager.
+const g = globalThis as unknown as { __ffMinne?: Map<string, { verdi: string; utlop: number }> };
+const minne = (g.__ffMinne ??= new Map<string, { verdi: string; utlop: number }>());
 
 function harKv() {
   return Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
@@ -71,4 +73,23 @@ export async function kvTell(nokkel: string, sekunder: number): Promise<number> 
   const n = funnet && funnet.utlop > Date.now() ? Number(funnet.verdi) + 1 : 1;
   minne.set(nokkel, { verdi: String(n), utlop: funnet && funnet.utlop > Date.now() ? funnet.utlop : Date.now() + sekunder * 1000 });
   return n;
+}
+
+/** Legger et tall til en teller (uten å røre utløpet hvis det alt er satt). */
+export async function kvLeggTil(nokkel: string, antall: number, sekunder: number): Promise<void> {
+  if (harKv()) {
+    const n: number = await kommando(['INCRBY', nokkel, Math.round(antall)]);
+    if (n === Math.round(antall)) await kommando(['EXPIRE', nokkel, sekunder]);
+    return;
+  }
+  const funnet = minne.get(nokkel);
+  const lever = funnet && funnet.utlop > Date.now();
+  minne.set(nokkel, { verdi: String((lever ? Number(funnet!.verdi) : 0) + Math.round(antall)), utlop: lever ? funnet!.utlop : Date.now() + sekunder * 1000 });
+}
+
+/** Leser en teller som tall. Finnes den ikke, er svaret 0. */
+export async function kvTall(nokkel: string): Promise<number> {
+  if (harKv()) return Number(await kommando(['GET', nokkel])) || 0;
+  const funnet = minne.get(nokkel);
+  return funnet && funnet.utlop > Date.now() ? Number(funnet.verdi) || 0 : 0;
 }
