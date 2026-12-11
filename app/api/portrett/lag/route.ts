@@ -1,9 +1,10 @@
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
 import { hentStil, type PortrettPost } from '../../../../lib/portrett';
-import { gatewayNokkel, erTestmodus, sjekkBilde, lagPortrett, lagForhandsvisning } from '../../../../lib/ai';
+import { gatewayNokkel, erTestmodus, sjekkBilde, lagPortrett, lagForhandsvisning, GatewayFeil } from '../../../../lib/ai';
+import { varsleEier } from '../../../../lib/varsel';
 import { lagreFil } from '../../../../lib/lager';
-import { kvLagre, kvTell } from '../../../../lib/kv';
+import { kvLagre, kvTell, kvLeggTil } from '../../../../lib/kv';
 import { tell } from '../../../../lib/tall';
 
 export const maxDuration = 180;
@@ -41,8 +42,10 @@ export async function POST(req: Request) {
 
   const ip = (req.headers.get('x-forwarded-for') || 'ukjent').split(',')[0].trim();
   const dag = new Date().toISOString().slice(0, 10);
-  if (await kvTell(`tak:ip:${dag}:${ip}`, DOGN) > PER_BESOKENDE_PER_DOGN) return feil('tak_besokende', 429);
-  if (await kvTell(`tak:alle:${dag}`, DOGN) > TOTALT_PER_DOGN) return feil('tak_totalt', 429);
+  const takBesokende = `tak:ip:${dag}:${ip}`;
+  const takAlle = `tak:alle:${dag}`;
+  if (await kvTell(takBesokende, DOGN) > PER_BESOKENDE_PER_DOGN) return feil('tak_besokende', 429);
+  if (await kvTell(takAlle, DOGN) > TOTALT_PER_DOGN) return feil('tak_totalt', 429);
 
   const nokkel = gatewayNokkel(req);
   if (!nokkel && !erTestmodus(nokkel)) return feil('ikke_satt_opp', 503);
@@ -80,6 +83,17 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error('Portrett feilet:', err);
     await tell('portrett_feilet');
+    // Feilen var vår, ikke kundens: forsøket skal ikke telle mot dagens grense.
+    await Promise.all([kvLeggTil(takBesokende, -1, DOGN), kvLeggTil(takAlle, -1, DOGN)]).catch(() => {});
+    if (err instanceof GatewayFeil && err.gjelderKontoen) {
+      await varsleEier(
+        'ai-konto',
+        'Butikken kan ikke lage portretter',
+        `AI-tjenesten avviser forespørslene fra butikken (feil ${err.status}). Kundene får beskjed om at portrettet ikke kunne lages, og ingen kan handle før dette er rettet.\n\n` +
+        `Svaret fra tjenesten: ${err.svar}\n\n` +
+        'Sjekk betalingskort og kreditt under AI Gateway i Vercel.',
+      );
+    }
     return feil('generering_feilet', 502);
   }
 }

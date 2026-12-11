@@ -10,6 +10,18 @@ const GATEWAY = 'https://ai-gateway.vercel.sh/v1';
 const BILDEMODELL = process.env.PORTRETT_MODELL || 'openai/gpt-image-2';
 const SJEKKMODELL = process.env.PORTRETT_SJEKKMODELL || 'anthropic/claude-haiku-5.5';
 
+/** Bildemodellen svarte med en feil. `status` skiller kontofeil fra forbigående feil. */
+export class GatewayFeil extends Error {
+  constructor(public status: number, public svar: string) {
+    super(`Bildemodellen svarte ${status}: ${svar}`);
+  }
+
+  /** Feil som ikke går over av seg selv: ugyldig nøkkel, manglende kort eller tom kreditt. */
+  get gjelderKontoen() {
+    return this.status === 401 || this.status === 402 || this.status === 403;
+  }
+}
+
 export function gatewayNokkel(req: Request): string | null {
   return process.env.AI_GATEWAY_API_KEY
     || req.headers.get('x-vercel-oidc-token')
@@ -87,7 +99,7 @@ export async function lagPortrett(jpeg: Buffer, stil: Stil, nokkel: string | nul
   });
   if (!res.ok) {
     const tekst = await res.text().catch(() => '');
-    throw new Error(`Bildemodellen svarte ${res.status}: ${tekst.slice(0, 300)}`);
+    throw new GatewayFeil(res.status, tekst.slice(0, 300));
   }
   const data = await res.json();
   const bilde = data.data?.[0];
