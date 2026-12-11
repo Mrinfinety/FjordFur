@@ -1,4 +1,33 @@
 import Stripe from 'stripe';
+import { hentFormat, hentStil, gelatoUidFor, type PortrettPost } from '../../../lib/portrett';
+import { kvHent, kvLagre, kvLaas, kvSlett } from '../../../lib/kv';
+import { lagTrykkfil } from '../../../lib/ai';
+import { lagreFil } from '../../../lib/lager';
+import { bestillTrykk, harGelato, type TrykkLinje } from '../../../lib/gelato';
+
+export const maxDuration = 120;
+
+const EIER_EPOST = 'rolf.leo.stumpf@gmail.com';
+
+interface PortrettLinje { id: string; f: string; qty: number }
+
+function portrettLinjer(session: any): PortrettLinje[] {
+  try { return JSON.parse(session.metadata?.portrett_items || '[]'); } catch { return []; }
+}
+
+function cjLinjer(session: any): { vid: string; qty: number; name: string }[] {
+  try { return JSON.parse(session.metadata?.cj_items || '[]'); } catch { return []; }
+}
+
+/** Alle varene i ordren som tekstlinjer, til e-postene. */
+function ordreLinjer(session: any): { name: string; qty: number }[] {
+  const en = session.metadata?.lang === 'en';
+  const portretter = portrettLinjer(session).map(p => {
+    const format = hentFormat(p.f);
+    return { name: `${en ? 'Pet portrait, poster' : 'Dyreportrett, plakat'} ${format?.navn || p.f}`, qty: p.qty };
+  });
+  return [...portretter, ...cjLinjer(session).map(i => ({ name: i.name, qty: i.qty }))];
+}
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' as any });
 
@@ -7,7 +36,9 @@ async function sendOrdreBekreftelse(session: any) {
   if (!customer?.email) return;
 
   const en = session.metadata?.lang === 'en';
-  const items: { name: string; qty: number }[] = JSON.parse(session.metadata?.cj_items || '[]');
+  const items = ordreLinjer(session);
+  const harPortrett = portrettLinjer(session).length > 0;
+  const harTilbehor = cjLinjer(session).length > 0;
   const totalNok = (session.amount_total / 100).toFixed(0);
   const ordreNr = `FF-${session.id.slice(-12)}`;
   const navn = customer.name || '';
@@ -48,9 +79,14 @@ async function sendOrdreBekreftelse(session: any) {
 
         <div style="background:#f7f7f5;border-radius:6px;padding:16px 20px;margin-bottom:24px">
           <p style="font-size:14px;color:#444;margin:0;line-height:1.7">
-            ${en
-              ? 'Your package will be shipped directly from our warehouse and delivered within <strong>2–3 weeks</strong>.'
-              : 'Pakken sendes direkte fra vårt lager og leveres innen <strong>2–3 uker</strong>.'}
+            ${[
+              harPortrett ? (en
+                ? 'Your portrait is printed to order and normally delivered within <strong>5–9 business days</strong>.'
+                : 'Portrettet ditt trykkes på bestilling og leveres normalt innen <strong>5–9 virkedager</strong>.') : '',
+              harTilbehor ? (en
+                ? `${harPortrett ? 'Accessories are shipped separately' : 'Your package is shipped'} directly from our warehouse and delivered within <strong>2–3 weeks</strong>.`
+                : `${harPortrett ? 'Tilbehør sendes for seg' : 'Pakken sendes'} direkte fra vårt lager og leveres innen <strong>2–3 uker</strong>.`) : '',
+            ].filter(Boolean).join('<br>')}
           </p>
         </div>
 
@@ -90,6 +126,7 @@ async function sendOrdreBekreftelse(session: any) {
           <p style="margin:0 0 6px">Email address: ______________________________________</p>
           <p style="margin:0 0 6px">Date: _______________</p>
           <p style="margin:12px 0 0;color:#888;font-style:italic">Signature is not required when submitting by email. You have 14 days right of withdrawal from receipt of the goods. We will refund the full purchase price without requiring you to return the item.</p>
+          ${harPortrett ? '<p style="margin:8px 0 0;color:#888;font-style:italic">Portraits are made to order from your own photo and are therefore exempt from the right of withdrawal. Your right to complain about defects or transport damage is unaffected.</p>' : ''}
           ` : `
           <p style="margin:0 0 10px;font-weight:600;color:#333">Standardskjema for bruk av angrerett (angrerettloven vedlegg 1)</p>
           <p style="margin:0 0 6px">Til: FjordFur, contact.fjordfur@gmail.com</p>
@@ -101,6 +138,7 @@ async function sendOrdreBekreftelse(session: any) {
           <p style="margin:0 0 6px">E-postadresse: ______________________________________</p>
           <p style="margin:0 0 6px">Dato: _______________</p>
           <p style="margin:12px 0 0;color:#888;font-style:italic">Underskrift er ikke nødvendig ved innsending per e-post. Du har 14 dagers angrerett fra mottak av varen. Vi refunderer hele kjøpesummen uten at du trenger å sende varen tilbake.</p>
+          ${harPortrett ? '<p style="margin:8px 0 0;color:#888;font-style:italic">Portretter lages på bestilling etter ditt eget bilde og er derfor unntatt angreretten (angrerettloven § 22 e). Retten til å reklamere på feil eller transportskade gjelder som vanlig.</p>' : ''}
           `}
         </div>
       </div>
@@ -204,12 +242,60 @@ async function opprettCJOrdre(sessionId: string) {
   return res.json();
 }
 
-async function sendInternVarsel(session: any) {
+/** Lager trykkfiler og bestiller trykk. Kaster feil hvis noe må følges opp for hånd. */
+async function bestillPortretter(session: any, origin: string): Promise<string | null> {
+  const linjer = portrettLinjer(session);
+  if (linjer.length === 0) return null;
+
+  const fullSession = await stripe.checkout.sessions.retrieve(session.id) as any;
+  const shipping = fullSession.shipping_details as any;
+  const customer = fullSession.customer_details as any;
+  const adresse = shipping?.address || customer?.address;
+  const ordreNr = `FF-${session.id.slice(-12)}`;
+
+  const trykk: TrykkLinje[] = [];
+  for (const [i, linje] of linjer.entries()) {
+    const post = await kvHent<PortrettPost>(`portrett:${linje.id}`);
+    const format = hentFormat(linje.f);
+    if (!post || !format) throw new Error(`Fant ikke portrett ${linje.id} / format ${linje.f}`);
+
+    const kilde = await fetch(post.original);
+    if (!kilde.ok) throw new Error(`Kunne ikke hente portrettfilen for ${linje.id}`);
+    const fil = await lagTrykkfil(Buffer.from(await kilde.arrayBuffer()), format.breddeMm, format.hoydeMm);
+    const filUrl = await lagreFil(`${linje.id}-trykk-${format.id}.jpg`, fil, 'image/jpeg', origin);
+
+    trykk.push({ ref: `${ordreNr}-${i + 1}`, produktUid: gelatoUidFor(format), filUrl, antall: linje.qty });
+  }
+
+  // Lagres uansett, så ordren kan sendes for hånd hvis trykkeriet ikke svarer.
+  await kvLagre(`trykk:${ordreNr}`, trykk, 90 * 24 * 3600);
+
+  if (!harGelato()) {
+    throw new Error(`Gelato er ikke koblet til. Trykkfiler: ${trykk.map(t => t.filUrl).join(' , ')}`);
+  }
+  if (!adresse) throw new Error('Mangler leveringsadresse');
+
+  const svar = await bestillTrykk(ordreNr, trykk, {
+    navn: shipping?.name || customer?.name || '',
+    adresse1: adresse.line1 || '',
+    adresse2: adresse.line2 || '',
+    poststed: adresse.city || '',
+    postnummer: adresse.postal_code || '',
+    land: adresse.country || 'NO',
+    epost: customer?.email || '',
+    telefon: customer?.phone || '',
+  });
+  return svar.id;
+}
+
+async function sendInternVarsel(session: any, problemer: string[]) {
   const customer = session.customer_details;
   const ordreNr = `FF-${session.id.slice(-12)}`;
   const totalNok = (session.amount_total / 100).toFixed(0);
-  const items: { name: string; qty: number }[] = JSON.parse(session.metadata?.cj_items || '[]');
-  const produkter = items.map(i => `${i.name} ×${i.qty}`).join(', ');
+  const produkter = ordreLinjer(session).map(i => `${i.name} ×${i.qty}`).join(', ');
+  const feilHtml = problemer.length
+    ? `<p style="color:#b3261e"><strong>Må følges opp for hånd:</strong></p><ul>${problemer.map(p => `<li>${p.replace(/</g, '&lt;')}</li>`).join('')}</ul>`
+    : '';
 
   await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -219,9 +305,9 @@ async function sendInternVarsel(session: any) {
     },
     body: JSON.stringify({
       from: 'FjordFur <ordre@fjordfur.com>',
-      to: 'rolf.leo.stumpf@gmail.com',
-      subject: `Nytt salg ${ordreNr} — NOK ${totalNok}`,
-      html: `<p><strong>${ordreNr}</strong> — NOK ${totalNok}</p><p>${customer?.name || ''} &lt;${customer?.email || ''}&gt;</p><p>${produkter}</p>`,
+      to: EIER_EPOST,
+      subject: `${problemer.length ? 'MÅ FØLGES OPP: ' : 'Nytt salg '}${ordreNr} — NOK ${totalNok}`,
+      html: `<p><strong>${ordreNr}</strong> — NOK ${totalNok}</p><p>${customer?.name || ''} &lt;${customer?.email || ''}&gt;</p><p>${produkter}</p>${feilHtml}`,
     }),
   });
 }
@@ -243,20 +329,55 @@ export async function POST(req: Request) {
 
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object as any;
+    const ordreNr = `FF-${session.id.slice(-12)}`;
+
+    // Stripe kan levere samme hendelse flere ganger. Ordren skal bare behandles én gang.
+    const laas = `behandlet:${session.id}`;
+    let fikkLaas = true;
+    try { fikkLaas = await kvLaas(laas, 30 * 24 * 3600); } catch (err) { console.error('KV-lås feilet:', err); }
+    if (!fikkLaas) return Response.json({ mottatt: true, duplikat: true });
+
+    const problemer: string[] = [];
+
+    // Trengs av Gelato-webhooken for å sende sporing til riktig kunde.
     try {
-      await opprettCJOrdre(session.id);
+      await kvLagre(`ordre:${ordreNr}`, {
+        epost: session.customer_details?.email || '',
+        navn: session.customer_details?.name || '',
+        lang: session.metadata?.lang || 'no',
+      }, 90 * 24 * 3600);
+    } catch (err) { console.error('Kunne ikke lagre ordreinfo:', err); }
+
+    if (cjLinjer(session).length > 0) {
+      try {
+        const svar = await opprettCJOrdre(session.id);
+        if (svar?.result === false) problemer.push(`CJ avviste ordren: ${svar.message || JSON.stringify(svar).slice(0, 200)}`);
+      } catch (err) {
+        console.error('Feil ved CJ-ordre:', err);
+        problemer.push(`CJ-ordre feilet: ${String(err)}`);
+      }
+    }
+    try {
+      await bestillPortretter(session, new URL(req.url).origin);
     } catch (err) {
-      console.error('Feil ved CJ-ordre:', err);
+      console.error('Feil ved portrettbestilling:', err);
+      problemer.push(`Portrett ikke sendt til trykk: ${String(err)}`);
     }
     try {
       await sendOrdreBekreftelse(session);
     } catch (err) {
       console.error('Feil ved e-post:', err);
+      problemer.push(`Ordrebekreftelse ikke sendt: ${String(err)}`);
     }
     try {
-      await sendInternVarsel(session);
+      await sendInternVarsel(session, problemer);
     } catch (err) {
       console.error('Feil ved internt varsel:', err);
+      // Ingen fikk beskjed: slipp låsen så Stripe sitt neste forsøk behandler ordren på nytt.
+      if (problemer.length) {
+        await kvSlett(laas).catch(() => {});
+        return Response.json({ error: 'Ordren ble ikke ferdig behandlet' }, { status: 500 });
+      }
     }
   }
 

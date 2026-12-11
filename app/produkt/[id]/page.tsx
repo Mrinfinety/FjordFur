@@ -433,7 +433,7 @@ export default function ProduktSide() {
       <nav className="pnav">
         <a href="/" className="plogo">Fjord<span>Fur</span></a>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <a href="/" className="pback">← {lang === 'en' ? 'Back to store' : 'Tilbake til butikken'}</a>
+          <a href="/tilbehor" className="pback">← {lang === 'en' ? 'Back to accessories' : 'Tilbake til tilbehør'}</a>
           <LangToggle lang={lang} setLang={setLang} />
           <button className="pcart-btn" onClick={() => setKurvAapen(true)}>
             🛒 {lang === 'en' ? 'Cart' : 'Handlekurv'} ({handlekurv.reduce((sum, i) => sum + i.quantity, 0)})
@@ -722,7 +722,7 @@ export default function ProduktSide() {
                   const res = await fetch('/api/checkout', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ lang, items: handlekurv.map(item => ({ name: item.name, nameEn: item.nameEn, price: item.price, quantity: item.quantity, cjId: item.cjId, variantId: item.variantId })) }),
+                    body: JSON.stringify({ lang, items: handlekurv }),
                   });
                   const data = await res.json();
                   if (data.url) {

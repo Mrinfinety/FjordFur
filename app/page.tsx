@@ -1,822 +1,702 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { useLanguage, type Lang } from '../lib/useLanguage';
-import { PRODUKTER } from '../lib/produkter';
+import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../lib/useLanguage';
+import { STILER, FORMATER, FRI_FRAKT_GRENSE, type StilId, type FormatId } from '../lib/portrett';
 
-const products = PRODUKTER.map((p, i) => ({
-  id: i + 1,
-  name: p.navn,
-  nameEn: p.navnEn,
-  sub: p.sub,
-  subEn: p.subEn,
-  price: p.pris,
-  margin: p.margin,
-  bildIndex: p.bildIndex,
-  emoji: p.emoji,
-  cat: p.cat,
-  cjId: p.cjId,
-}));
+type Fase = 'tom' | 'klar' | 'maler' | 'ferdig';
 
-const kategorier = ['alle', 'hund', 'katt'];
-
-function katLabel(kat: string, lang: Lang) {
-  if (lang === 'en') return kat === 'alle' ? 'All' : kat === 'hund' ? 'Dog' : 'Cat';
-  return kat.charAt(0).toUpperCase() + kat.slice(1);
+interface KurvVare {
+  id: number;
+  name: string;
+  nameEn?: string;
+  price: number;
+  quantity: number;
+  portrettId?: string;
+  format?: string;
+  bilde?: string;
 }
 
-function LangToggle({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
-  return (
-    <div style={{ display: 'flex', gap: '3px', background: '#f0f0ec', borderRadius: '6px', padding: '3px' }}>
-      {(['no', 'en'] as const).map(l => (
-        <button key={l} onClick={() => setLang(l)} style={{
-          background: lang === l ? '#1a1a18' : 'transparent',
-          color: lang === l ? '#fafaf8' : '#888',
-          border: 'none', borderRadius: '4px',
-          padding: '4px 9px', fontSize: '11px', fontWeight: 600,
-          cursor: 'pointer', fontFamily: "'DM Sans', sans-serif",
-          letterSpacing: '0.06em',
-        }}>
-          <img src={l === 'no' ? '/flag-no.svg' : '/flag-gb.svg'} alt={l} style={{ width: '18px', height: '13px', borderRadius: '2px' }} /> {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
+const FEIL: Record<string, { no: string; en: string }> = {
+  ingen_dyr: {
+    no: 'Vi fant ikke noe dyr i bildet. Velg et bilde der dyret er godt synlig.',
+    en: 'We could not find an animal in the photo. Choose one where your pet is clearly visible.',
+  },
+  menneske: {
+    no: 'Bildet viser en person. Velg et bilde med bare dyret.',
+    en: 'The photo shows a person. Choose a photo of only your pet.',
+  },
+  uklart: {
+    no: 'Dyret er for lite, mørkt eller uskarpt i bildet. Prøv et bilde tatt i dagslys, der ansiktet fyller mye av bildet.',
+    en: 'Your pet is too small, dark or blurry in the photo. Try one taken in daylight where the face fills much of the frame.',
+  },
+  ikke_bilde: {
+    no: 'Filen kunne ikke leses som et bilde. Bruk JPG, PNG eller HEIC lagret som JPG.',
+    en: 'The file could not be read as an image. Use JPG or PNG.',
+  },
+  for_stort: {
+    no: 'Bildet er for stort. Prøv et annet bilde.',
+    en: 'The image is too large. Try another one.',
+  },
+  tak_besokende: {
+    no: 'Du har laget så mange portretter vi tillater på ett døgn. Du kan bestille et av dem, eller prøve igjen i morgen.',
+    en: 'You have reached today\'s limit for new portraits. You can order one of them, or try again tomorrow.',
+  },
+  tak_totalt: {
+    no: 'Det er stor pågang akkurat nå. Prøv igjen om noen timer.',
+    en: 'We are very busy right now. Please try again in a few hours.',
+  },
+  ikke_satt_opp: {
+    no: 'Portrettmaleren er ikke koblet til ennå. Prøv igjen senere.',
+    en: 'The portrait painter is not connected yet. Please try again later.',
+  },
+  generering_feilet: {
+    no: 'Portrettet ble ikke ferdig. Trykk «Lag portrett» for å prøve en gang til.',
+    en: 'The portrait did not finish. Press “Create portrait” to try again.',
+  },
+};
+
+const MALER_TEKST = {
+  no: ['Ser på bildet …', 'Blander farger …', 'Maler pelsen …', 'Setter lys i øynene …', 'Siste strøk …'],
+  en: ['Studying the photo …', 'Mixing colours …', 'Painting the coat …', 'Adding light to the eyes …', 'Final strokes …'],
+};
+
+/** Krymper bildet i nettleseren, så opplastingen går fort også på mobilnett. */
+async function krympBilde(fil: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(fil);
+  const maks = 1536;
+  const skala = Math.min(1, maks / Math.max(bitmap.width, bitmap.height));
+  const lerret = document.createElement('canvas');
+  lerret.width = Math.round(bitmap.width * skala);
+  lerret.height = Math.round(bitmap.height * skala);
+  lerret.getContext('2d')!.drawImage(bitmap, 0, 0, lerret.width, lerret.height);
+  return new Promise((resolve, reject) =>
+    lerret.toBlob(b => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/jpeg', 0.88)
   );
 }
 
-async function fetchCJProduct(pid: string) {
-  const res = await fetch(`/api/products?pid=${pid}`);
-  const data = await res.json();
-  return data.data;
-}
-
-export default function Home() {
+export default function Forside() {
   const { lang, setLang } = useLanguage();
-  const [aktivKat, setAktivKat] = useState('alle');
-  const [handlekurv, setHandlekurv] = useState<{ id: number; name: string; price: number; cjId: string; variantId: string; quantity: number }[]>([]);
+  const en = lang === 'en';
+
+  const [fase, setFase] = useState<Fase>('tom');
+  const [bilde, setBilde] = useState<Blob | null>(null);
+  const [bildeUrl, setBildeUrl] = useState<string | null>(null);
+  const [stil, setStil] = useState<StilId>('olje');
+  const [portrett, setPortrett] = useState<{ id: string; url: string; stil: StilId } | null>(null);
+  const [format, setFormat] = useState<FormatId>('30x40');
+  const [feil, setFeil] = useState<string | null>(null);
+  const [malerSteg, setMalerSteg] = useState(0);
+  const [kurvAntall, setKurvAntall] = useState(0);
+  const [lagtTil, setLagtTil] = useState(false);
+  const [drar, setDrar] = useState(false);
+  const filInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
-      const lagret = localStorage.getItem('fjordfur-cart');
-      if (lagret) {
-        const parsed = JSON.parse(lagret);
-        // Migrer gamle cart-items som mangler quantity-felt
-        setHandlekurv(parsed.map((i: any) => ({ ...i, quantity: i.quantity || 1 })));
-      }
+      const kurv: KurvVare[] = JSON.parse(localStorage.getItem('fjordfur-cart') || '[]');
+      setKurvAntall(kurv.reduce((sum, v) => sum + (v.quantity || 1), 0));
     } catch {}
   }, []);
-  const [toast, setToast] = useState('');
-  const [kurvaapen, setKurvAapen] = useState(false);
-  const [cjProducts, setCjProducts] = useState<Record<string, any>>({});
-  const [cjLaster, setCjLaster] = useState(false);
 
-useEffect(() => {
-  const cjIds = products.filter(p => p.cjId).map(p => p.cjId!);
+  useEffect(() => {
+    if (fase !== 'maler') return;
+    setMalerSteg(0);
+    const t = setInterval(() => setMalerSteg(s => Math.min(s + 1, MALER_TEKST.no.length - 1)), 9000);
+    return () => clearInterval(t);
+  }, [fase]);
 
-  // Last fra cache først
-  const cached: Record<string, any> = {};
-  cjIds.forEach(pid => {
-    const c = sessionStorage.getItem(`cj_${pid}`);
-    if (c) cached[pid] = JSON.parse(c);
-  });
-  if (Object.keys(cached).length > 0) setCjProducts(cached);
-
-  // Hent fra API for de som mangler
-  const mangler = cjIds.filter(pid => !cached[pid]);
-  if (mangler.length === 0) return;
-
-  setCjLaster(true);
-  Promise.all(
-    mangler.map(async (pid) => {
-      const data = await fetchCJProduct(pid);
-      if (data) sessionStorage.setItem(`cj_${pid}`, JSON.stringify(data));
-      return { pid, data };
-    })
-  ).then(results => {
-    const newProducts: Record<string, any> = { ...cached };
-    results.forEach(({ pid, data }) => {
-      if (data) newProducts[pid] = data;
-    });
-    setCjProducts(newProducts);
-    setCjLaster(false);
-  });
-}, []);
-
-  const [sortering, setSortering] = useState('anbefalt');
-
-  const filtrerte = (() => {
-    const liste = aktivKat === 'alle' ? [...products] : products.filter(p => p.cat === aktivKat);
-    if (sortering === 'pris-lav') return liste.sort((a, b) => a.price - b.price);
-    if (sortering === 'pris-høy') return liste.sort((a, b) => b.price - a.price);
-    if (sortering === 'populær') return liste.sort((a, b) => (b as any).reviews - (a as any).reviews);
-    return liste;
-  })();
-
-  function leggTil(p: typeof products[0]) {
-    const variant = cjProducts[p.cjId]?.variants?.[0];
-    if (!variant?.vid) {
-      setToast(lang === 'en' ? 'Loading product info, try again in a moment...' : 'Laster produktinfo, prøv igjen om et sekund...');
-      setTimeout(() => setToast(''), 2500);
-      return;
+  async function velgFil(fil: File | undefined) {
+    if (!fil) return;
+    setFeil(null);
+    setLagtTil(false);
+    try {
+      const krympet = await krympBilde(fil);
+      if (bildeUrl) URL.revokeObjectURL(bildeUrl);
+      setBilde(krympet);
+      setBildeUrl(URL.createObjectURL(krympet));
+      setPortrett(null);
+      setFase('klar');
+    } catch {
+      setFeil(FEIL.ikke_bilde[lang]);
     }
-    setHandlekurv(prev => {
-      const eksisterende = prev.findIndex(i => i.variantId === variant.vid);
-      if (eksisterende !== -1) {
-        const neste = prev.map((i, idx) =>
-          idx === eksisterende ? { ...i, quantity: (i.quantity || 1) + 1 } : i
-        );
-        localStorage.setItem('fjordfur-cart', JSON.stringify(neste));
-        return neste;
-      }
-      const item = { id: p.id, name: p.name, nameEn: (p as any).nameEn, price: p.price, cjId: p.cjId, variantId: variant.vid, quantity: 1 };
-      const neste = [...prev, item];
-      localStorage.setItem('fjordfur-cart', JSON.stringify(neste));
-      return neste;
-    });
-    setToast(lang === 'en' ? (p.nameEn + ' added to cart') : (p.name + ' lagt i handlekurven'));
-    setTimeout(() => setToast(''), 2500);
   }
+
+  async function lagPortrett() {
+    if (!bilde || fase === 'maler') return;
+    setFeil(null);
+    setLagtTil(false);
+    setFase('maler');
+    try {
+      const skjema = new FormData();
+      skjema.append('bilde', bilde, 'bilde.jpg');
+      skjema.append('stil', stil);
+      const res = await fetch('/api/portrett/lag', { method: 'POST', body: skjema });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id) {
+        setFeil((FEIL[data.feil] || FEIL.generering_feilet)[lang]);
+        setFase(portrett ? 'ferdig' : 'klar');
+        return;
+      }
+      setPortrett({ id: data.id, url: data.forhandsvisning, stil: data.stil });
+      setFase('ferdig');
+    } catch {
+      setFeil(FEIL.generering_feilet[lang]);
+      setFase(portrett ? 'ferdig' : 'klar');
+    }
+  }
+
+  function leggIKurv() {
+    if (!portrett) return;
+    const f = FORMATER.find(x => x.id === format)!;
+    const s = STILER.find(x => x.id === portrett.stil)!;
+    try {
+      const kurv: KurvVare[] = JSON.parse(localStorage.getItem('fjordfur-cart') || '[]');
+      const finnes = kurv.find(v => v.portrettId === portrett.id && v.format === f.id);
+      if (finnes) finnes.quantity = (finnes.quantity || 1) + 1;
+      else kurv.push({
+        id: Date.now(),
+        name: `Dyreportrett, ${s.navn.toLowerCase()} – ${f.navn}`,
+        nameEn: `Pet portrait, ${s.navnEn.toLowerCase()} – ${f.navn}`,
+        price: f.pris,
+        quantity: 1,
+        portrettId: portrett.id,
+        format: f.id,
+        bilde: portrett.url,
+      });
+      localStorage.setItem('fjordfur-cart', JSON.stringify(kurv));
+      setKurvAntall(kurv.reduce((sum, v) => sum + (v.quantity || 1), 0));
+      setLagtTil(true);
+    } catch {}
+  }
+
+  const valgtFormat = FORMATER.find(f => f.id === format)!;
+  const visStil = STILER.find(s => s.id === (fase === 'ferdig' && portrett ? portrett.stil : stil))!;
+  const stilEndret = fase === 'ferdig' && portrett && portrett.stil !== stil;
 
   return (
-    <div style={{ fontFamily: "'DM Sans', sans-serif" }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=DM+Sans:wght@300;400;500&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #fafaf8; color: #1a1a18; }
-
-        .nav {
-          position: sticky; top: 0; z-index: 100;
-          background: rgba(250,250,248,0.92);
-          backdrop-filter: blur(12px);
-          border-bottom: 1px solid #e8e8e4;
-          padding: 0 48px;
-          display: flex; align-items: center; justify-content: space-between;
-          height: 64px;
-        }
-        .logo {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 28px; font-weight: 600; letter-spacing: 0.3px;
-          color: #1a1a18;
-        }
-        .logo span { color: #1D9E75; }
-        .nav-links { display: flex; gap: 28px; }
-        .nav-links a {
-          font-size: 13px; color: #666; cursor: pointer;
-          text-decoration: none; letter-spacing: 0.02em;
-          transition: color 0.2s;
-        }
-        .nav-links a:hover { color: #1a1a18; }
-        .nav-right { display: flex; gap: 12px; align-items: center; }
-        .cart-btn {
-          display: flex; align-items: center; gap: 8px;
-          background: #1a1a18; color: #fafaf8;
-          border: none; border-radius: 8px;
-          padding: 9px 18px; font-size: 13px; font-weight: 500;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-          transition: background 0.2s;
-        }
-        .cart-btn:hover { background: #1D9E75; }
-
-        .hero {
-          display: grid; grid-template-columns: 1fr 1fr;
-          min-height: 520px; border-bottom: 1px solid #e8e8e4;
-        }
-        .hero-left {
-          padding: 80px 48px;
-          display: flex; flex-direction: column; justify-content: center;
-          border-right: 1px solid #e8e8e4;
-        }
-        .hero-tag {
-          font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
-          color: #1D9E75; font-weight: 500; margin-bottom: 20px;
-        }
-        .hero-h1 {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 56px; font-weight: 600; line-height: 1.1;
-          color: #1a1a18; margin-bottom: 20px; letter-spacing: -0.5px;
-        }
-        .hero-p {
-          font-size: 15px; color: #777; line-height: 1.7;
-          margin-bottom: 36px; max-width: 340px; font-weight: 300;
-        }
-        .hero-btns { display: flex; gap: 12px; }
-        .btn-primary {
-          background: #1a1a18; color: #fafaf8;
-          border: none; border-radius: 8px;
-          padding: 13px 28px; font-size: 14px; font-weight: 500;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-          transition: background 0.2s;
-        }
-        .btn-primary:hover { background: #1D9E75; }
-        .btn-secondary {
-          background: transparent; color: #1a1a18;
-          border: 1px solid #d4d4ce; border-radius: 8px;
-          padding: 13px 28px; font-size: 14px; font-weight: 500;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-          transition: all 0.2s;
-        }
-        .btn-secondary:hover { border-color: #1a1a18; }
-
-        .hero-right {
-          padding: 80px 48px;
-          display: flex; flex-direction: column;
-          justify-content: center; gap: 0;
-          background: #f4f4f0;
-        }
-        .stat-row {
-          padding: 28px 0;
-          border-bottom: 1px solid #e0e0da;
-        }
-        .stat-row:first-child { padding-top: 0; }
-        .stat-row:last-child { border-bottom: none; padding-bottom: 0; }
-        .stat-num {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 42px; font-weight: 600; color: #1a1a18;
-          line-height: 1; margin-bottom: 6px;
-        }
-        .stat-label { font-size: 13px; color: #888; font-weight: 300; }
-
-        .main { max-width: 1200px; margin: 0 auto; padding: 56px 48px; }
-
-        .section-header {
-          display: flex; align-items: baseline;
-          justify-content: space-between; margin-bottom: 28px;
-        }
-        .section-title {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 28px; font-weight: 600; color: #1a1a18;
-        }
-
-        .cats-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 36px; flex-wrap: wrap; gap: 12px; }
-        .cats { display: flex; gap: 8px; flex-wrap: wrap; }
-        .sort-select {
-          appearance: none; -webkit-appearance: none;
-          background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;
-          border: 1px solid #d4d4ce; border-radius: 8px;
-          padding: 8px 36px 8px 14px;
-          font-size: 13px; color: #444; cursor: pointer;
-          font-family: 'DM Sans', sans-serif;
-          transition: border-color 0.2s;
-        }
-        .sort-select:hover { border-color: #1a1a18; }
-        .sort-select:focus { outline: none; border-color: #1D9E75; }
-        .cat {
-          padding: 7px 18px; border-radius: 99px;
-          border: 1px solid #d4d4ce;
-          font-size: 13px; cursor: pointer;
-          background: transparent; color: #666;
-          font-family: 'DM Sans', sans-serif;
-          transition: all 0.2s; letter-spacing: 0.01em;
-        }
-        .cat:hover { border-color: #1D9E75; color: #1D9E75; }
-        .cat.active { background: #1a1a18; color: #fafaf8; border-color: #1a1a18; }
-
-        .grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-          gap: 16px;
-          margin-bottom: 64px;
-        }
-        .card {
-          background: #fff; cursor: pointer;
-          transition: all 0.2s;
-          display: flex; flex-direction: column;
-          border: 1px solid #e8e8e4; border-radius: 12px;
-          overflow: hidden;
-        }
-        .card:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.08); border-color: #d4d4ce; }
-        @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-        .skel { background: linear-gradient(90deg, #f0f0ec 25%, #e8e8e4 50%, #f0f0ec 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 6px; }
-        .card-skeleton { cursor: default; pointer-events: none; }
-        .card-skeleton:hover { transform: none; box-shadow: none; }
-        .card-img {
-          height: 220px;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 56px; background: #f7f7f5;
-          overflow: hidden;
-        }
-        .card-body { padding: 18px 20px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
-        .card-name { font-size: 15px; font-weight: 500; color: #1a1a18; }
-        .card-sub { font-size: 13px; color: #888; line-height: 1.5; flex: 1; }
-        .card-stars { display: flex; align-items: center; gap: 5px; }
-        .stars-icons { color: #f59e0b; font-size: 13px; letter-spacing: 1px; }
-        .stars-count { font-size: 12px; color: #aaa; }
-        .card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
-        .price {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 22px; font-weight: 600; color: #1a1a18;
-        }
-        .add {
-          background: #1a1a18; border: none;
-          color: #fafaf8; border-radius: 8px;
-          font-size: 13px; padding: 8px 16px;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-          font-weight: 500; transition: background 0.2s;
-        }
-        .add:hover { background: #1D9E75; }
-
-        .trust-strip {
-          display: grid; grid-template-columns: repeat(3, 1fr);
-          gap: 1px; background: #e8e8e4;
-          border: 1px solid #e8e8e4; border-radius: 12px;
-          overflow: hidden; margin-bottom: 64px;
-        }
-        .trust-item {
-          background: #fafaf8; padding: 32px 28px;
-          display: flex; flex-direction: column; gap: 8px;
-        }
-        .trust-icon { font-size: 22px; margin-bottom: 4px; }
-        .trust-title { font-size: 14px; font-weight: 500; color: #1a1a18; }
-        .trust-text { font-size: 13px; color: #888; line-height: 1.6; font-weight: 300; }
-
-        .seo-content { max-width: 760px; margin: 0 auto 64px; }
-        .seo-content h2 {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 28px; font-weight: 600; color: #1a1a18;
-          margin-bottom: 20px;
-        }
-        .seo-content h3 {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 20px; font-weight: 600; color: #1a1a18;
-          margin: 28px 0 10px;
-        }
-        .seo-content p {
-          font-size: 15px; color: #555; line-height: 1.8;
-          font-weight: 300; margin-bottom: 14px;
-        }
-        .seo-content a { color: #1D9E75; text-decoration: none; }
-        .seo-content a:hover { text-decoration: underline; }
-
-        .footer {
-          border-top: 1px solid #e8e8e4;
-          padding: 40px 48px;
-          display: flex; justify-content: space-between; align-items: center;
-          max-width: 1200px; margin: 0 auto;
-        }
-        .footer-logo {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 18px; font-weight: 600; color: #1a1a18;
-        }
-        .footer-logo span { color: #1D9E75; }
-        .footer-text { font-size: 12px; color: #aaa; }
-
-        .toast-bar {
-          position: fixed; bottom: 28px; left: 50%;
-          transform: translateX(-50%);
-          background: #1a1a18; color: #fafaf8;
-          padding: 12px 24px; border-radius: 8px;
-          font-size: 13px; font-weight: 500;
-          z-index: 999; pointer-events: none;
-          animation: slideup 0.25s ease;
-        }
-        @keyframes slideup {
-          from { opacity: 0; transform: translateX(-50%) translateY(12px); }
-          to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-        }
-
-        .drawer-overlay {
-          position: fixed; inset: 0;
-          background: rgba(0,0,0,0.35);
-          z-index: 200;
-        }
-        .drawer {
-          position: fixed; top: 0; right: 0;
-          width: 380px; height: 100vh;
-          background: #fafaf8;
-          border-left: 1px solid #e8e8e4;
-          z-index: 201; padding: 32px;
-          display: flex; flex-direction: column;
-          animation: slidein 0.25s ease;
-        }
-        @keyframes slidein {
-          from { transform: translateX(100%); }
-          to   { transform: translateX(0); }
-        }
-        .drawer-title {
-          font-family: 'Cormorant Garamond', serif;
-          font-size: 24px; font-weight: 600; margin-bottom: 24px;
-          display: flex; justify-content: space-between; align-items: center;
-        }
-        .drawer-close {
-          background: none; border: none; font-size: 22px;
-          cursor: pointer; color: #888; line-height: 1;
-        }
-        .drawer-item {
-          display: flex; flex-direction: column; gap: 8px;
-          padding: 14px 0; border-bottom: 1px solid #e8e8e4;
-        }
-        .drawer-item-name { font-size: 14px; color: #1a1a18; font-weight: 500; }
-        .drawer-item-row { display: flex; align-items: center; gap: 10px; }
-        .drawer-qty-btn {
-          width: 26px; height: 26px; border-radius: 6px;
-          border: 1px solid #d4d4ce; background: #fff;
-          cursor: pointer; font-size: 15px; color: #1a1a18;
-          display: flex; align-items: center; justify-content: center;
-          transition: all 0.15s;
-        }
-        .drawer-qty-btn:hover { background: #1a1a18; color: #fafaf8; border-color: #1a1a18; }
-        .drawer-qty-num { font-size: 14px; font-weight: 600; color: #1a1a18; min-width: 18px; text-align: center; }
-        .drawer-empty { color: #aaa; font-size: 14px; margin-top: 16px; font-weight: 300; }
-        .drawer-frakt {
-          background: #f4f4f0; border-radius: 8px;
-          padding: 12px 14px; margin-bottom: 16px;
-        }
-        .drawer-frakt-label { font-size: 13px; color: #444; margin-bottom: 8px; line-height: 1.4; }
-        .drawer-frakt-label strong { color: #1a1a18; }
-        .drawer-frakt-track { height: 5px; background: #e0e0da; border-radius: 99px; overflow: hidden; }
-        .drawer-frakt-fill { height: 100%; border-radius: 99px; background: #1D9E75; transition: width 0.4s ease; }
-        .drawer-frakt-done { font-size: 13px; color: #1D9E75; font-weight: 500; }
-        .drawer-total {
-          margin-top: auto; padding-top: 24px;
-          border-top: 1px solid #e8e8e4;
-        }
-        .drawer-total-row {
-          display: flex; justify-content: space-between;
-          font-size: 15px; font-weight: 500; margin-bottom: 16px;
-        }
-        .btn-checkout {
-          width: 100%; background: #1D9E75; color: #fafaf8;
-          border: none; border-radius: 8px;
-          padding: 14px; font-size: 14px; font-weight: 500;
-          cursor: pointer; font-family: 'DM Sans', sans-serif;
-        }
-
-        @media (max-width: 768px) {
-          .nav { padding: 0 20px; }
-          .nav-links { display: none; }
-
-          .hero { grid-template-columns: 1fr; min-height: auto; }
-          .hero-left { padding: 48px 20px; border-right: none; border-bottom: 1px solid #e8e8e4; }
-          .hero-h1 { font-size: 38px; }
-          .hero-right { padding: 32px 20px; flex-direction: row; flex-wrap: wrap; gap: 0; }
-          .stat-row { padding: 16px 0; width: 50%; border-bottom: 1px solid #e0e0da; }
-          .stat-row:nth-child(2) { border-bottom: none; }
-          .stat-num { font-size: 32px; }
-
-          .main { padding: 36px 20px; }
-
-          .grid { grid-template-columns: repeat(2, 1fr); }
-          .card-img { height: 160px; }
-
-          .trust-strip { grid-template-columns: 1fr; }
-
-          .drawer { width: 100vw; border-left: none; padding: 24px 20px; }
-
-          footer { padding: 32px 20px !important; flex-direction: column !important; gap: 16px !important; align-items: flex-start !important; }
-        }
-
-        @media (max-width: 400px) {
-          .grid { grid-template-columns: 1fr; }
-          .hero-h1 { font-size: 32px; }
-        }
-      `}</style>
+    <div className="ff">
+      <style>{CSS}</style>
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
-        "@context": "https://schema.org",
-        "@type": "OnlineStore",
-        "name": "FjordFur",
-        "url": process.env.NEXT_PUBLIC_SITE_URL || "https://fjordfur.com",
-        "description": "Nøye utvalgte kjæledyrprodukter av høy kvalitet. Gratis frakt over 499 kr. 14 dagers angrerett.",
-        "logo": `${process.env.NEXT_PUBLIC_SITE_URL || "https://fjordfur.com"}/icon.svg`,
-        "contactPoint": { "@type": "ContactPoint", "email": "contact.fjordfur@gmail.com", "contactType": "customer service" },
-        "areaServed": "NO",
-        "currenciesAccepted": "NOK",
-      })}} />
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: 'Personlig dyreportrett som plakat',
+        description: 'Last opp et bilde av hunden eller katten din og få et portrett trykket som plakat.',
+        brand: { '@type': 'Brand', name: 'FjordFur' },
+        offers: {
+          '@type': 'AggregateOffer',
+          priceCurrency: 'NOK',
+          lowPrice: String(Math.min(...FORMATER.map(f => f.pris))),
+          highPrice: String(Math.max(...FORMATER.map(f => f.pris))),
+          availability: 'https://schema.org/InStock',
+        },
+      }) }} />
 
-      {/* Navbar */}
-      <nav className="nav">
-        <div className="logo">Fjord<span>Fur</span></div>
-        <div className="nav-right">
-          <LangToggle lang={lang} setLang={setLang} />
-          <button className="cart-btn" onClick={() => setKurvAapen(true)}>
-            🛒 {lang === 'en' ? 'Cart' : 'Handlekurv'} ({handlekurv.reduce((sum, i) => sum + i.quantity, 0)})
-          </button>
-        </div>
-      </nav>
-
-      {/* Hero */}
-      <div className="hero">
-        <div className="hero-left">
-          <p className="hero-tag">{lang === 'en' ? 'Premium pet supplies' : 'Premium kjæledyrutstyr'}</p>
-          <h1 className="hero-h1">{lang === 'en' ? 'Create joy for your pet' : 'Skap glede for kjæledyret ditt'}</h1>
-          <p className="hero-p">{lang === 'en' ? 'Carefully selected products that make everyday life better — for you and your pet. Free shipping over NOK 499.' : 'Nøye utvalgte produkter som gjør hverdagen bedre — for deg og kjæledyret ditt. Gratis frakt over 499 kr.'}</p>
-          <div className="hero-btns">
-            <button className="btn-primary" onClick={() => document.getElementById('produkter')?.scrollIntoView({ behavior: 'smooth' })}>
-              {lang === 'en' ? 'See all products' : 'Se alle produkter'}
+      <header className="vegg">
+        <nav className="nav" aria-label={en ? 'Main' : 'Hovedmeny'}>
+          <a className="logo" href="/">Fjord<span>Fur</span></a>
+          <div className="nav-lenker">
+            <a href="/tilbehor">{en ? 'Accessories' : 'Tilbehør'}</a>
+            <a href="/blogg" className="skjul-mobil">{en ? 'Journal' : 'Blogg'}</a>
+            <button className="sprak" onClick={() => setLang(en ? 'no' : 'en')} aria-label={en ? 'Bytt til norsk' : 'Switch to English'}>
+              {en ? 'Norsk' : 'English'}
             </button>
-            <button className="btn-secondary" onClick={() => window.location.href = '/om-oss'}>{lang === 'en' ? 'About us' : 'Om oss'}</button>
+            <a href="/handlekurv" className="kurv">{en ? 'Cart' : 'Handlekurv'} ({kurvAntall})</a>
           </div>
-        </div>
-        <div className="hero-right">
-          <div className="stat-row">
-            <div className="stat-num">{lang === 'en' ? 'Free' : 'Gratis'}</div>
-            <div className="stat-label">{lang === 'en' ? 'Shipping over NOK 499' : 'Frakt over kr 499'}</div>
+        </nav>
+
+        <div className="atelier">
+          <div className="intro">
+            <h1>{en ? 'Your pet, painted and ready for the wall' : 'Kjæledyret ditt, malt og klart for veggen'}</h1>
+            <p className="ingress">
+              {en
+                ? 'Upload a photo and see the portrait in about a minute. You only pay if you like it. We print it as a poster and send it to your door.'
+                : 'Last opp et bilde og se portrettet etter omtrent ett minutt. Du betaler bare hvis du liker det. Vi trykker det som plakat og sender det hjem til deg.'}
+            </p>
           </div>
-          <div className="stat-row">
-            <div className="stat-num">14</div>
-            <div className="stat-label">{lang === 'en' ? 'Day return policy' : 'Dagers angrerett'}</div>
-          </div>
-          <div className="stat-row">
-            <div className="stat-num">100%</div>
-            <div className="stat-label">{lang === 'en' ? 'Secure payment' : 'Sikker betaling'}</div>
-          </div>
-        </div>
-      </div>
 
-      {/* Produkter */}
-      <div className="main">
-        <div id="produkter" className="section-header">
-          <h2 className="section-title">{lang === 'en' ? 'Products' : 'Produkter'}</h2>
-        </div>
-
-        <div className="cats-row">
-          <div className="cats">
-            {kategorier.map(kat => (
-              <button
-                key={kat}
-                className={`cat ${aktivKat === kat ? 'active' : ''}`}
-                onClick={() => setAktivKat(kat)}
-              >
-                {katLabel(kat, lang)}
-              </button>
-            ))}
-          </div>
-          <select className="sort-select" value={sortering} onChange={e => setSortering(e.target.value)}>
-            <option value="anbefalt">{lang === 'en' ? 'Recommended' : 'Anbefalt'}</option>
-            <option value="populær">{lang === 'en' ? 'Most popular' : 'Mest populær'}</option>
-            <option value="pris-lav">{lang === 'en' ? 'Price: low to high' : 'Pris: lav til høy'}</option>
-            <option value="pris-høy">{lang === 'en' ? 'Price: high to low' : 'Pris: høy til lav'}</option>
-          </select>
-        </div>
-
-<div className="grid">
-  {filtrerte.map(p => {
-    const lasterDenne = cjLaster && !cjProducts[p.cjId];
-    return (
-      <div key={p.id} className={`card${lasterDenne ? ' card-skeleton' : ''}`} onClick={() => !lasterDenne && p.cjId && window.location.assign(`/produkt/${p.cjId}?pris=${p.price}&margin=${p.margin}`)}>
-        <div className="card-img">
-          {lasterDenne
-            ? <div className="skel" style={{ width: '100%', height: '100%' }} />
-            : p.cjId && cjProducts[p.cjId]
-              ? <img src={cjProducts[p.cjId].productImageSet?.[(p as any).bildIndex ?? 0] || cjProducts[p.cjId].bigImage} alt={lang === 'en' ? (p as any).nameEn : p.name} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              : <div style={{ width: '100%', height: '100%', background: '#f4f4f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '36px' }}>{p.emoji}</div>}
-        </div>
-        <div className="card-body">
-          {lasterDenne ? (
-            <>
-              <div className="skel" style={{ height: '16px', width: '70%' }} />
-              <div className="skel" style={{ height: '13px', width: '90%', marginTop: '6px' }} />
-              <div className="card-footer" style={{ marginTop: '16px' }}>
-                <div className="skel" style={{ height: '16px', width: '50px' }} />
-                <div className="skel" style={{ height: '34px', width: '80px', borderRadius: '8px' }} />
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="card-name">{lang === 'en' ? (p as any).nameEn : p.name}</div>
-              <div className="card-sub">{lang === 'en' ? (p as any).subEn : p.sub}</div>
-              <div className="card-footer">
-                <span className="price">{lang === 'en' ? `NOK ${p.price}` : `kr ${p.price},–`}</span>
-                <button className="add" onClick={(e) => { e.stopPropagation(); leggTil(p); }}>
-                  {lang === 'en' ? 'Add' : 'Legg til'}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  })}
-</div>
-
-        {/* Tillitsstripe */}
-        <div className="trust-strip">
-          <div className="trust-item">
-            <div className="trust-icon">🚚</div>
-            <div className="trust-title">{lang === 'en' ? 'Free shipping over NOK 499' : 'Gratis frakt over 499 kr'}</div>
-            <div className="trust-text">{lang === 'en' ? 'Worldwide delivery. Tracked shipping straight to your door.' : 'Leverer til hele verden. Sporbar frakt rett hjem til deg.'}</div>
-          </div>
-          <div className="trust-item">
-            <div className="trust-icon">🔄</div>
-            <div className="trust-title">{lang === 'en' ? '14-day return policy' : '14 dagers angrerett'}</div>
-            <div className="trust-text">{lang === 'en' ? 'Not happy? We refund without questions — no need to return the item.' : 'Ikke fornøyd? Vi refunderer uten spørsmål og uten at du trenger sende varen tilbake.'}</div>
-          </div>
-          <div className="trust-item">
-            <div className="trust-icon">🐾</div>
-            <div className="trust-title">{lang === 'en' ? 'Loved by pets' : 'Elsket av kjæledyr'}</div>
-            <div className="trust-text">{lang === 'en' ? 'Carefully selected products tested and approved by pet lovers worldwide.' : 'Nøye utvalgte produkter testet og godkjent av dyreelskere over hele verden.'}</div>
-          </div>
-        </div>
-
-        {/* SEO-innhold */}
-        {(() => {
-          const prodHref = (i: number) => `/produkt/${products[i].cjId}?pris=${products[i].price}&margin=${products[i].margin}`;
-          return lang === 'en' ? (
-            <section className="seo-content">
-              <h2>Carefully selected pet supplies for dogs and cats</h2>
-              <p>
-                At FjordFur you will find hand-picked pet supplies for both dogs and cats —
-                products we have tested and chosen because they genuinely make everyday life
-                easier. We believe good pet gear should be simple, safe and affordable, which is
-                why we offer <a href="/retur">free shipping over NOK 499 and a 14-day return
-                policy</a> to make shopping worry-free. Whether you are looking for smart feeding,
-                practical outdoor gear or gentle grooming, we help you take better care of the
-                four-legged member of your family.
-              </p>
-
-              <h3>Gear for dogs</h3>
-              <p>
-                Does your dog wolf down its food? A <a href={prodHref(0)}>slow feeder bowl</a> slows
-                the eating pace and helps prevent bloating and choking. Heading outdoors? A{' '}
-                <a href={prodHref(1)}>2-in-1 water bottle</a> makes it easy to keep your dog
-                hydrated without spills, while a <a href={prodHref(2)}>poop bag holder</a> on the
-                leash keeps waste bags always within reach. Not sure what to bring along? Read our{' '}
-                <a href="/blogg/pakkeliste-til-hundeturen">packing list for the dog walk</a> for a
-                complete overview.
-              </p>
-
-              <h3>Gear for cats</h3>
-              <p>
-                Good grooming is important for your cat&apos;s health. Our{' '}
-                <a href={prodHref(3)}>grooming set with wipes for ears, teeth and ear mites</a>{' '}
-                makes daily care easy, gentle and completely water-free — perfect between visits to
-                the vet. Several of our products, such as the slow feeder bowl, suit cats just as
-                well as dogs.
-              </p>
-
-              <h3>Why shop at FjordFur?</h3>
-              <p>
-                We keep our range small and considered rather than large and random. Every product
-                is chosen for quality, safety and real usefulness, and we ship tracked straight to
-                your door. Get to know us better on <a href="/om-oss">About us</a>, or read more
-                tips on <a href="/blogg">our blog</a> — for example about{' '}
-                <a href="/blogg/hvorfor-spiser-hunden-for-fort">why your dog eats too fast</a>.
-              </p>
-            </section>
-          ) : (
-            <section className="seo-content">
-              <h2>Nøye utvalgt kjæledyrutstyr til hund og katt</h2>
-              <p>
-                Hos FjordFur finner du nøye utvalgt kjæledyrutstyr til både hund og katt — produkter
-                vi har testet og valgt fordi de faktisk gjør hverdagen enklere. Vi mener at godt
-                utstyr skal være enkelt, trygt og prisvennlig, og derfor tilbyr vi{' '}
-                <a href="/retur">gratis frakt over 499 kr og 14 dagers angrerett</a> slik at det er
-                trygt å handle. Enten du leter etter smart fôring, praktisk turutstyr eller
-                skånsomt stell, hjelper vi deg med å ta godt vare på den firbeinte i familien.
-              </p>
-
-              <h3>Utstyr til hund</h3>
-              <p>
-                Har du en ivrig sluker? En <a href={prodHref(0)}>sakte fôrer skål</a> bremser
-                spisetempoet og forebygger oppblåsthet og kvelning. Skal dere på tur, gjør en{' '}
-                <a href={prodHref(1)}>2-i-1 vannflaske</a> det enkelt å holde hunden hydrert uten
-                søl, mens en <a href={prodHref(2)}>bæsjeposeholder</a> på båndet sørger for at
-                posene alltid er for hånden. Usikker på hva du bør ha med? Les vår{' '}
-                <a href="/blogg/pakkeliste-til-hundeturen">pakkeliste til hundeturen</a> for en
-                komplett oversikt.
-              </p>
-
-              <h3>Utstyr til katt</h3>
-              <p>
-                For kattens helse er godt stell viktig. Vårt{' '}
-                <a href={prodHref(3)}>stellesett med servietter til øre, tenner og øremidd</a> gjør
-                daglig pleie enkelt, skånsomt og helt uten vann — perfekt mellom besøk hos
-                veterinær. Flere av produktene våre, som sakte fôrer skålen, passer like godt for
-                katt som for hund.
-              </p>
-
-              <h3>Hvorfor handle hos FjordFur?</h3>
-              <p>
-                Vi holder sortimentet lite og gjennomtenkt fremfor stort og tilfeldig. Alle
-                produkter er valgt for kvalitet, sikkerhet og reell nytteverdi, og vi sender
-                sporbart rett hjem til deg. Bli bedre kjent med oss på <a href="/om-oss">Om oss</a>,
-                eller les flere tips på <a href="/blogg">bloggen vår</a> — for eksempel om{' '}
-                <a href="/blogg/hvorfor-spiser-hunden-for-fort">hvorfor hunden spiser for fort</a>.
-              </p>
-            </section>
-          );
-        })()}
-      </div>
-
-      {/* Footer */}
-      <footer style={{ borderTop: '1px solid #e8e8e4', padding: '40px 48px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-  <div>
-    <div className="footer-logo">Fjord<span>Fur</span></div>
-    <div style={{ fontSize: '12px', color: '#aaa', marginTop: '6px' }}>Org.nr. 930 795 593</div>
-  </div>
-  <div style={{ display: 'flex', gap: '24px', alignItems: 'center', flexWrap: 'wrap' }}>
-    <a href="/om-oss" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'About us' : 'Om oss'}</a>
-    <a href="/blogg" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Blog' : 'Blogg'}</a>
-    <a href="/sporing" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Track order' : 'Spor bestilling'}</a>
-    <a href="/retur" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Returns' : 'Retur & Refusjon'}</a>
-    <a href="/angreskjema" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Cancellation form' : 'Angreskjema'}</a>
-    <a href="/vilkar" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Terms' : 'Vilkår'}</a>
-    <a href="/personvern" style={{ fontSize: '13px', color: '#888', textDecoration: 'none' }}>{lang === 'en' ? 'Privacy' : 'Personvern'}</a>
-    <div className="footer-text">© 2026 FjordFur. {lang === 'en' ? 'All rights reserved.' : 'Alle rettigheter forbeholdt.'}</div>
-  </div>
-</footer>
-
-      {/* Toast */}
-      {toast && <div className="toast-bar">{toast}</div>}
-
-      {/* Handlekurv-drawer */}
-      {kurvaapen && (
-        <>
-          <div className="drawer-overlay" onClick={() => setKurvAapen(false)} />
-          <div className="drawer">
-            <div className="drawer-title">
-              {lang === 'en' ? 'Cart' : 'Handlekurv'}
-              <button className="drawer-close" onClick={() => setKurvAapen(false)}>×</button>
-            </div>
-            {handlekurv.length > 0 && (() => {
-              const sub = handlekurv.reduce((s, i) => s + i.price * i.quantity, 0);
-              return (
-                <div className="drawer-frakt">
-                  {sub >= 499 ? (
-                    <p className="drawer-frakt-done">🎉 {lang === 'en' ? 'You have free shipping!' : 'Du har gratis frakt!'}</p>
-                  ) : (
-                    <>
-                      <p className="drawer-frakt-label">{lang === 'en' ? <>Spend <strong>NOK {499 - sub}</strong> more for <strong>free shipping</strong></> : <>Handle for <strong>kr {499 - sub},–</strong> til for å få <strong>gratis frakt</strong></>}</p>
-                      <div className="drawer-frakt-track">
-                        <div className="drawer-frakt-fill" style={{ width: `${Math.min(100, (sub / 499) * 100)}%` }} />
-                      </div>
-                    </>
+          <div className="ramme-kol">
+            <div
+              className={`ramme${drar ? ' drar' : ''}`}
+              onDragOver={e => { e.preventDefault(); setDrar(true); }}
+              onDragLeave={() => setDrar(false)}
+              onDrop={e => { e.preventDefault(); setDrar(false); velgFil(e.dataTransfer.files?.[0]); }}
+            >
+              <div className="passepartout">
+                <div className="lerret">
+                  {fase === 'tom' && (
+                    <button className="slipp" onClick={() => filInput.current?.click()}>
+                      <span className="slipp-tittel">{en ? 'Choose a photo of your pet' : 'Velg et bilde av dyret ditt'}</span>
+                      <span className="slipp-hjelp">{en ? 'or drop it here' : 'eller slipp det her'}</span>
+                    </button>
+                  )}
+                  {fase !== 'tom' && fase !== 'ferdig' && bildeUrl && (
+                    <img src={bildeUrl} alt={en ? 'Your photo' : 'Bildet ditt'} className={fase === 'maler' ? 'under-arbeid' : ''} />
+                  )}
+                  {fase === 'ferdig' && portrett && (
+                    <img src={portrett.url} alt={en ? 'Your portrait' : 'Portrettet ditt'} className="ferdig-bilde" />
+                  )}
+                  {fase === 'maler' && (
+                    <div className="maler" role="status" aria-live="polite">
+                      <span className="pensel" aria-hidden="true" />
+                      <span>{MALER_TEKST[lang][malerSteg]}</span>
+                    </div>
                   )}
                 </div>
-              );
-            })()}
-            {handlekurv.length === 0 ? (
-              <p className="drawer-empty">{lang === 'en' ? 'Your cart is empty.' : 'Handlekurven er tom.'}</p>
-            ) : (
-              handlekurv.map((item, i) => (
-                <div key={i} className="drawer-item">
-                  <span className="drawer-item-name">{item.name}</span>
-                  <div className="drawer-item-row">
-                    <button className="drawer-qty-btn" onClick={() => setHandlekurv(prev => {
-                      const neste = prev.map((x, idx) => idx === i ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x);
-                      localStorage.setItem('fjordfur-cart', JSON.stringify(neste));
-                      return neste;
-                    })}>−</button>
-                    <span className="drawer-qty-num">{item.quantity}</span>
-                    <button className="drawer-qty-btn" onClick={() => setHandlekurv(prev => {
-                      const neste = prev.map((x, idx) => idx === i ? { ...x, quantity: x.quantity + 1 } : x);
-                      localStorage.setItem('fjordfur-cart', JSON.stringify(neste));
-                      return neste;
-                    })}>+</button>
-                    <span style={{ marginLeft: 'auto', fontSize: '14px', fontWeight: 500, color: '#1a1a18' }}>{lang === 'en' ? `NOK ${item.price * item.quantity}` : `kr ${item.price * item.quantity},–`}</span>
-                    <button onClick={() => setHandlekurv(prev => {
-                      const neste = prev.filter((_, idx) => idx !== i);
-                      localStorage.setItem('fjordfur-cart', JSON.stringify(neste));
-                      return neste;
-                    })} style={{ background: 'none', border: 'none', color: '#ccc', cursor: 'pointer', fontSize: '16px', lineHeight: 1, padding: 0 }}>×</button>
-                  </div>
-                </div>
-              ))
-            )}
-            <div className="drawer-total">
-              <div className="drawer-total-row">
-                <span>{lang === 'en' ? 'Total' : 'Totalt'}</span>
-                <span>{lang === 'en' ? `NOK ${handlekurv.reduce((sum, item) => sum + item.price * item.quantity, 0)}` : `kr ${handlekurv.reduce((sum, item) => sum + item.price * item.quantity, 0)},–`}</span>
               </div>
-              <a href="/handlekurv" style={{ display: 'block', width: '100%', textAlign: 'center', padding: '12px', borderRadius: '8px', border: '1px solid #d4d4ce', color: '#1a1a18', textDecoration: 'none', fontSize: '14px', fontWeight: 500, marginBottom: '10px', fontFamily: "'DM Sans', sans-serif" }}>
-                {lang === 'en' ? 'View cart' : 'Gå til handlekurv'}
-              </a>
-<button className="btn-checkout" onClick={async () => {
-  if (handlekurv.length === 0) {
-    alert(lang === 'en' ? 'Your cart is empty!' : 'Handlekurven er tom!');
-    return;
-  }
-  try {
-    const res = await fetch('/api/checkout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: handlekurv.map(item => ({
-          name: item.name,
-          price: item.price,
-          quantity: item.quantity,
-          cjId: item.cjId,
-          variantId: item.variantId,
-        })),
-      }),
-    });
-    const data = await res.json();
-    if (data.url) {
-      localStorage.removeItem('fjordfur-cart');
-      setHandlekurv([]);
-      window.location.href = data.url;
-    } else {
-      alert((lang === 'en' ? 'Error: ' : 'Feil: ') + JSON.stringify(data));
-    }
-  } catch (err) {
-    alert((lang === 'en' ? 'Something went wrong: ' : 'Noe gikk galt: ') + err);
-  }
-}}>
-  {lang === 'en' ? 'Go to checkout' : 'Gå til betaling'}
-</button>
+            </div>
+            <p className="skilt">
+              {fase === 'ferdig'
+                ? `${en ? visStil.navnEn : visStil.navn}, ${valgtFormat.navn}`
+                : fase === 'tom'
+                  ? (en ? 'Your portrait hangs here' : 'Her henger portrettet ditt')
+                  : (en ? 'Your photo' : 'Bildet ditt')}
+            </p>
+            {fase === 'ferdig' && (
+              <p className="vannmerke-note">
+                {en ? 'The FjordFur watermark is not printed.' : 'FjordFur-merket kommer ikke med på trykket.'}
+              </p>
+            )}
+          </div>
+
+          <div className="verktoy">
+            <input
+              ref={filInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              onChange={e => { velgFil(e.target.files?.[0]); e.target.value = ''; }}
+            />
+
+            <ol className="steg">
+              <li className={fase === 'tom' ? 'aktiv' : 'gjort'}>
+                <h2>{en ? 'Photo' : 'Bilde'}</h2>
+                <p className="steg-hjelp">
+                  {en
+                    ? 'Daylight, sharp, and the face clearly visible gives the best result.'
+                    : 'Dagslys, skarpt og godt synlig ansikt gir best resultat.'}
+                </p>
+                <button className="knapp sekundar" onClick={() => filInput.current?.click()} disabled={fase === 'maler'}>
+                  {fase === 'tom' ? (en ? 'Choose photo' : 'Velg bilde') : (en ? 'Change photo' : 'Bytt bilde')}
+                </button>
+              </li>
+
+              <li className={fase === 'tom' ? '' : 'aktiv'}>
+                <h2>{en ? 'Style' : 'Stil'}</h2>
+                <div className="stiler" role="radiogroup" aria-label={en ? 'Style' : 'Stil'}>
+                  {STILER.map(s => (
+                    <label key={s.id} className={`stil${stil === s.id ? ' valgt' : ''}`}>
+                      <input type="radio" name="stil" value={s.id} checked={stil === s.id}
+                        onChange={() => setStil(s.id)} disabled={fase === 'maler'} />
+                      <span className={`prove prove-${s.id}`} aria-hidden="true" />
+                      <span className="stil-tekst">
+                        <span className="stil-navn">{en ? s.navnEn : s.navn}</span>
+                        <span className="stil-kort">{en ? s.kortEn : s.kort}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </li>
+
+              <li className={fase === 'klar' || fase === 'maler' ? 'aktiv' : ''}>
+                <h2>{en ? 'Portrait' : 'Portrett'}</h2>
+                <button className="knapp primar" onClick={lagPortrett} disabled={!bilde || fase === 'maler'}>
+                  {fase === 'maler'
+                    ? (en ? 'Painting …' : 'Maler …')
+                    : fase === 'ferdig'
+                      ? (stilEndret ? (en ? 'Create in the new style' : 'Lag i ny stil') : (en ? 'Create a new version' : 'Lag en ny versjon'))
+                      : (en ? 'Create portrait' : 'Lag portrett')}
+                </button>
+                <p className="steg-hjelp">
+                  {en ? 'Free to try. Takes about a minute.' : 'Gratis å prøve. Tar omtrent ett minutt.'}
+                </p>
+              </li>
+            </ol>
+
+            {feil && <p className="feil" role="alert">{feil}</p>}
+
+            {fase === 'ferdig' && portrett && (
+              <div className="bestill">
+                <h2>{en ? 'Size' : 'Størrelse'}</h2>
+                <div className="formater" role="radiogroup" aria-label={en ? 'Size' : 'Størrelse'}>
+                  {FORMATER.map(f => (
+                    <label key={f.id} className={`format${format === f.id ? ' valgt' : ''}`}>
+                      <input type="radio" name="format" value={f.id} checked={format === f.id}
+                        onChange={() => { setFormat(f.id); setLagtTil(false); }} />
+                      <span className="format-navn">{f.navn}</span>
+                      <span className="format-pris">{en ? `NOK ${f.pris}` : `${f.pris} kr`}</span>
+                    </label>
+                  ))}
+                </div>
+                {lagtTil ? (
+                  <div className="lagt-til" role="status">
+                    <p>{en ? 'Added to cart.' : 'Lagt i handlekurven.'}</p>
+                    <a className="knapp primar" href="/handlekurv">{en ? 'Go to cart' : 'Gå til handlekurven'}</a>
+                  </div>
+                ) : (
+                  <button className="knapp primar" onClick={leggIKurv}>
+                    {en ? `Add to cart, NOK ${valgtFormat.pris}` : `Legg i handlekurven, ${valgtFormat.pris} kr`}
+                  </button>
+                )}
+                <p className="steg-hjelp">
+                  {valgtFormat.pris >= FRI_FRAKT_GRENSE
+                    ? (en ? 'Free shipping on this size.' : 'Gratis frakt på denne størrelsen.')
+                    : (en ? `Shipping NOK 99. Free over NOK ${FRI_FRAKT_GRENSE}.` : `Frakt 99 kr. Gratis over ${FRI_FRAKT_GRENSE} kr.`)}
+                  {' '}
+                  {en ? 'Frame not included.' : 'Ramme følger ikke med.'}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section className="seksjon fakta" aria-labelledby="fakta-tittel">
+          <h2 id="fakta-tittel">{en ? 'What you get' : 'Dette får du'}</h2>
+          <div className="fakta-rutenett">
+            <div>
+              <h3>{en ? 'A portrait of your own pet' : 'Et portrett av ditt eget dyr'}</h3>
+              <p>
+                {en
+                  ? 'The portrait is painted digitally from your photo, so markings, eye colour and expression follow your pet. Not happy with it? Create a new version or change style before you order.'
+                  : 'Portrettet males digitalt ut fra bildet ditt, så tegninger i pelsen, øyenfarge og uttrykk følger dyret ditt. Ikke fornøyd? Lag en ny versjon eller bytt stil før du bestiller.'}
+              </p>
+            </div>
+            <div>
+              <h3>{en ? 'Printed to order on matte paper' : 'Trykket på bestilling, på matt papir'}</h3>
+              <p>
+                {en
+                  ? 'Each poster is printed when you order, on heavy matte paper, and sent rolled or flat in protective packaging. The sizes fit standard frames.'
+                  : 'Hver plakat trykkes når du bestiller, på tykt, matt papir, og sendes godt beskyttet. Størrelsene passer i vanlige rammer.'}
+              </p>
+            </div>
+            <div>
+              <h3>{en ? 'You see it before you pay' : 'Du ser det før du betaler'}</h3>
+              <p>
+                {en
+                  ? 'Creating a portrait costs nothing. You pay only when you order a print. If the poster arrives damaged or misprinted, we send a new one.'
+                  : 'Det koster ingenting å lage et portrett. Du betaler først når du bestiller trykk. Kommer plakaten frem skadet eller med trykkfeil, sender vi en ny.'}
+              </p>
             </div>
           </div>
-        </>
-      )}
+        </section>
+
+        <section className="seksjon storrelser" aria-labelledby="str-tittel">
+          <div className="str-tekst">
+            <h2 id="str-tittel">{en ? 'Three sizes, drawn to scale' : 'Tre størrelser, tegnet i riktig forhold'}</h2>
+            <p>
+              {en
+                ? 'The smallest suits a shelf or a desk. The largest fills the wall above a sofa or a bed.'
+                : 'Den minste passer på en hylle eller et skrivebord. Den største fyller veggen over en sofa eller en seng.'}
+            </p>
+            <table>
+              <tbody>
+                {FORMATER.map(f => (
+                  <tr key={f.id}>
+                    <th scope="row">{f.navn}</th>
+                    <td>{en ? `NOK ${f.pris}` : `${f.pris} kr`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="str-tegning" aria-hidden="true">
+            {[...FORMATER].reverse().map(f => (
+              <div key={f.id} className="ark" style={{ width: `${f.breddeMm / 5}%`, aspectRatio: `${f.breddeMm} / ${f.hoydeMm}` }}>
+                <span>{f.navn}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="seksjon sporsmal" aria-labelledby="spm-tittel">
+          <h2 id="spm-tittel">{en ? 'Questions and answers' : 'Spørsmål og svar'}</h2>
+          <details>
+            <summary>{en ? 'What kind of photo works best?' : 'Hva slags bilde fungerer best?'}</summary>
+            <p>{en
+              ? 'A sharp photo taken in daylight, at the animal\'s eye level, where the face fills a good part of the picture. Avoid photos where the pet is far away, in motion or partly hidden.'
+              : 'Et skarpt bilde tatt i dagslys, i dyrets øyehøyde, der ansiktet fyller en god del av bildet. Unngå bilder der dyret er langt unna, i bevegelse eller delvis skjult.'}</p>
+          </details>
+          <details>
+            <summary>{en ? 'How is the portrait made?' : 'Hvordan lages portrettet?'}</summary>
+            <p>{en
+              ? 'The portrait is generated by an AI image model from your photo, in the style you choose. That is why it is ready in about a minute, and why you can try several versions before ordering.'
+              : 'Portrettet lages av en KI-bildemodell ut fra bildet ditt, i stilen du velger. Derfor er det klart på omtrent ett minutt, og derfor kan du prøve flere versjoner før du bestiller.'}</p>
+          </details>
+          <details>
+            <summary>{en ? 'How long does delivery take?' : 'Hvor lang er leveringstiden?'}</summary>
+            <p>{en
+              ? 'Posters are printed to order and normally arrive within 5–9 business days. You get a tracking link by email when the parcel ships.'
+              : 'Plakatene trykkes på bestilling og kommer normalt frem innen 5–9 virkedager. Du får sporingslenke på e-post når pakken sendes.'}</p>
+          </details>
+          <details>
+            <summary>{en ? 'Can I return a portrait?' : 'Kan jeg angre kjøpet?'}</summary>
+            <p>{en
+              ? 'A portrait is made to order from your own photo, so the 14-day right of withdrawal does not apply. That is why you see the finished portrait before you pay. If the poster is damaged or misprinted, contact us and we will send a new one.'
+              : 'Et portrett lages på bestilling etter ditt eget bilde, og er derfor unntatt angreretten på 14 dager. Derfor får du se det ferdige portrettet før du betaler. Er plakaten skadet eller feiltrykket, tar du kontakt, så sender vi en ny.'}</p>
+          </details>
+          <details>
+            <summary>{en ? 'What happens to my photo?' : 'Hva skjer med bildet mitt?'}</summary>
+            <p>{en
+              ? 'The photo is used only to create your portrait and is not stored by us afterwards. The finished portrait is kept for 30 days so you can order it, and then deleted. Read more in our '
+              : 'Bildet brukes bare til å lage portrettet ditt og lagres ikke hos oss etterpå. Det ferdige portrettet oppbevares i 30 dager slik at du kan bestille det, og slettes deretter. Les mer i '}
+              <a href="/personvern">{en ? 'privacy policy' : 'personvernerklæringen'}</a>.</p>
+          </details>
+        </section>
+      </main>
+
+      <footer className="bunn">
+        <a className="logo" href="/">Fjord<span>Fur</span></a>
+        <nav aria-label={en ? 'Footer' : 'Bunnmeny'}>
+          <a href="/tilbehor">{en ? 'Accessories' : 'Tilbehør'}</a>
+          <a href="/blogg">{en ? 'Journal' : 'Blogg'}</a>
+          <a href="/om-oss">{en ? 'About us' : 'Om oss'}</a>
+          <a href="/sporing">{en ? 'Track order' : 'Spor bestilling'}</a>
+          <a href="/vilkar">{en ? 'Terms' : 'Vilkår'}</a>
+          <a href="/personvern">{en ? 'Privacy' : 'Personvern'}</a>
+          <a href="mailto:contact.fjordfur@gmail.com">contact.fjordfur@gmail.com</a>
+        </nav>
+      </footer>
     </div>
   );
 }
+
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,400..600,50&family=Figtree:wght@400;500;600&display=swap');
+
+.ff {
+  --vegg: #1f4a4c;
+  --vegg-dyp: #173a3c;
+  --messing: #c9a45c;
+  --rogn: #d9472f;
+  --rogn-dyp: #b93620;
+  --skodde: #eef2ee;
+  --blekk: #142322;
+  --daempet: #5a6b69;
+  --display: 'Fraunces', Georgia, serif;
+  --tekst: 'Figtree', system-ui, sans-serif;
+  font-family: var(--tekst);
+  color: var(--blekk);
+  background: var(--skodde);
+  font-size: 17px;
+  line-height: 1.55;
+}
+.ff *, .ff *::before, .ff *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.ff a { color: inherit; }
+.ff :focus-visible { outline: 3px solid var(--messing); outline-offset: 3px; border-radius: 2px; }
+
+/* Veggen */
+.ff .vegg {
+  background:
+    radial-gradient(120% 80% at 70% 0%, rgba(255,255,255,0.07), transparent 60%),
+    linear-gradient(var(--vegg), var(--vegg-dyp));
+  color: #f3f1e8;
+  padding: 0 clamp(20px, 5vw, 64px) clamp(48px, 7vw, 96px);
+}
+.ff .nav {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 72px; max-width: 1180px; margin: 0 auto;
+}
+.ff .logo {
+  font-family: var(--display); font-size: 24px; font-weight: 500;
+  text-decoration: none; letter-spacing: -0.01em;
+}
+.ff .logo span { color: var(--messing); }
+.ff .nav-lenker { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 30px); font-size: 15px; }
+.ff .nav-lenker a { text-decoration: none; }
+.ff .nav-lenker a:hover, .ff .sprak:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ff .sprak { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.ff .kurv { border: 1px solid rgba(243,241,232,0.45); padding: 7px 14px; border-radius: 999px; }
+
+.ff .atelier {
+  max-width: 1180px; margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  grid-template-areas: "intro ramme" "verktoy ramme";
+  column-gap: clamp(32px, 6vw, 96px);
+  align-items: start;
+  padding-top: clamp(24px, 5vw, 64px);
+}
+.ff .intro { grid-area: intro; }
+.ff h1 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(38px, 5.6vw, 68px);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  max-width: 13ch;
+}
+.ff .ingress { margin-top: 22px; max-width: 46ch; font-size: 18px; color: #d6dcd3; }
+
+/* Rammen */
+.ff .ramme-kol { grid-area: ramme; display: flex; flex-direction: column; align-items: center; position: sticky; top: 24px; }
+.ff .ramme {
+  width: min(100%, 420px);
+  padding: 14px;
+  background: linear-gradient(135deg, #dcb873, #a88442 45%, #caa55e 55%, #8f6d33);
+  box-shadow:
+    inset 0 0 0 1px rgba(0,0,0,0.25),
+    inset 0 0 0 5px rgba(255,255,255,0.12),
+    0 2px 0 rgba(0,0,0,0.25),
+    0 34px 50px -18px rgba(5, 20, 20, 0.75);
+}
+.ff .ramme.drar { outline: 3px dashed #fff; outline-offset: 6px; }
+.ff .passepartout { background: #fbfaf5; padding: clamp(18px, 7%, 34px); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18); }
+.ff .lerret {
+  position: relative; aspect-ratio: 3 / 4; overflow: hidden;
+  background: #e4e7df;
+  box-shadow: inset 0 1px 4px rgba(0,0,0,0.28);
+}
+.ff .lerret img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ff .lerret img.under-arbeid { filter: grayscale(0.7) contrast(0.9) brightness(1.05); }
+.ff .lerret img.ferdig-bilde { animation: ff-avduk 900ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes ff-avduk {
+  from { clip-path: inset(0 0 100% 0); filter: saturate(0.3); }
+  to { clip-path: inset(0 0 0 0); filter: none; }
+}
+.ff .slipp {
+  position: absolute; inset: 0; width: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: none; border: 0; cursor: pointer; color: var(--blekk); font: inherit; padding: 24px; text-align: center;
+}
+.ff .slipp::before {
+  content: ''; position: absolute; inset: 12px; border: 1.5px dashed #9aa8a2;
+}
+.ff .slipp:hover::before { border-color: var(--vegg); }
+.ff .slipp-tittel { font-family: var(--display); font-size: 22px; line-height: 1.2; max-width: 12ch; }
+.ff .slipp-hjelp { font-size: 14px; color: var(--daempet); }
+.ff .maler {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 14px 16px; background: rgba(20,35,34,0.82); color: #fff; font-size: 15px;
+  display: flex; align-items: center; gap: 12px;
+}
+.ff .pensel {
+  width: 34px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); position: relative; overflow: hidden; flex-shrink: 0;
+}
+.ff .pensel::after {
+  content: ''; position: absolute; inset: 0; width: 45%; background: var(--messing); border-radius: 2px;
+  animation: ff-strok 1.4s ease-in-out infinite alternate;
+}
+@keyframes ff-strok { from { transform: translateX(-20%); } to { transform: translateX(145%); } }
+.ff .skilt {
+  margin-top: 22px; padding: 6px 18px;
+  font-family: var(--display); font-size: 15px; color: #2b230f;
+  background: linear-gradient(#e2c486, #c19c53);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2), 0 2px 4px rgba(0,0,0,0.3);
+}
+.ff .vannmerke-note { margin-top: 10px; font-size: 14px; color: #c3cdc6; }
+
+/* Stegene */
+.ff .verktoy { grid-area: verktoy; margin-top: clamp(28px, 4vw, 48px); max-width: 520px; }
+.ff .steg { list-style: none; counter-reset: steg; display: grid; gap: 26px; }
+.ff .steg > li { counter-increment: steg; position: relative; padding-left: 52px; }
+.ff .steg > li::before {
+  content: counter(steg);
+  position: absolute; left: 0; top: -3px;
+  width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-family: var(--display); font-size: 18px;
+  border: 1px solid rgba(243,241,232,0.4); color: #f3f1e8;
+}
+.ff .steg > li.aktiv::before { background: var(--messing); border-color: var(--messing); color: #2b230f; }
+.ff .steg > li.gjort::before { content: '✓'; font-family: var(--tekst); font-size: 16px; }
+.ff .steg h2, .ff .bestill h2 { font-family: var(--display); font-weight: 500; font-size: 22px; line-height: 1.25; margin-bottom: 8px; }
+.ff .steg-hjelp { font-size: 15px; color: #c3cdc6; margin: 0 0 12px; max-width: 44ch; }
+.ff .steg .knapp + .steg-hjelp, .ff .bestill .steg-hjelp { margin: 12px 0 0; }
+
+.ff .knapp {
+  display: inline-block; font: inherit; font-weight: 600; font-size: 16px;
+  padding: 13px 24px; border-radius: 4px; border: 0; cursor: pointer; text-decoration: none; text-align: center;
+}
+.ff .knapp.primar { background: var(--rogn); color: #fff; }
+.ff .knapp.primar:hover:not(:disabled) { background: var(--rogn-dyp); }
+.ff .knapp.sekundar { background: transparent; color: #f3f1e8; box-shadow: inset 0 0 0 1.5px rgba(243,241,232,0.6); }
+.ff .knapp.sekundar:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px #fff; }
+.ff .knapp:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.ff .stiler { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ff .stil {
+  display: flex; align-items: center; gap: 12px; padding: 10px; cursor: pointer;
+  border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(243,241,232,0.25);
+}
+.ff .stil.valgt { background: rgba(243,241,232,0.1); box-shadow: inset 0 0 0 2px var(--messing); }
+.ff .stil input, .ff .format input { position: absolute; opacity: 0; pointer-events: none; }
+.ff .stil:has(input:focus-visible), .ff .format:has(input:focus-visible) { outline: 3px solid var(--messing); outline-offset: 3px; }
+.ff .stil-tekst { display: flex; flex-direction: column; min-width: 0; }
+.ff .stil-navn { font-weight: 600; font-size: 16px; }
+.ff .stil-kort { font-size: 13px; line-height: 1.35; color: #c3cdc6; }
+.ff .prove { width: 44px; height: 56px; flex-shrink: 0; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,0.3); }
+.ff .prove-olje { background: radial-gradient(60% 50% at 45% 42%, #c98a4b, #6b3f22 55%, #2a2a1c 100%); }
+.ff .prove-akvarell { background: radial-gradient(45% 40% at 40% 40%, rgba(88,150,170,0.75), transparent 70%), radial-gradient(40% 35% at 65% 62%, rgba(226,150,120,0.7), transparent 70%), #fbfaf5; }
+.ff .prove-strek { background: #f6f2e8 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 56'%3E%3Cpath d='M12 40c-2-9 1-17 7-20l-2-9 7 6c3-1 6 0 8 2l5-7v11c3 5 2 12-2 17' fill='none' stroke='%23111' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / cover; }
+.ff .prove-pop { background: conic-gradient(from 210deg at 50% 55%, #f2b632 0 25%, #e4572e 0 55%, #2f6f8f 0 80%, #f2b632 0); }
+
+.ff .feil { margin-top: 22px; padding: 14px 16px; background: #fbe9e5; color: #7a1d0f; border-left: 4px solid var(--rogn); font-size: 16px; }
+
+.ff .bestill { margin-top: 30px; padding-top: 26px; border-top: 1px solid rgba(243,241,232,0.22); }
+.ff .formater { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.ff .format {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px; cursor: pointer;
+  border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(243,241,232,0.25);
+}
+.ff .format.valgt { background: rgba(243,241,232,0.1); box-shadow: inset 0 0 0 2px var(--messing); }
+.ff .format-navn { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.ff .format-pris { font-size: 15px; color: #d6dcd3; font-variant-numeric: tabular-nums; }
+.ff .lagt-til { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+/* Under veggen */
+.ff main { padding: 0 clamp(20px, 5vw, 64px); }
+.ff .seksjon { max-width: 1180px; margin: 0 auto; padding: clamp(56px, 8vw, 104px) 0; }
+.ff .seksjon + .seksjon { border-top: 1px solid #d3dbd4; }
+.ff .seksjon h2 { font-family: var(--display); font-weight: 400; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.12; letter-spacing: -0.015em; }
+.ff .seksjon h3 { font-family: var(--display); font-weight: 500; font-size: 21px; line-height: 1.25; margin-bottom: 10px; }
+.ff .seksjon p { color: #33433f; max-width: 62ch; }
+.ff .fakta-rutenett { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(24px, 4vw, 56px); margin-top: 36px; }
+
+.ff .storrelser { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 6vw, 96px); align-items: center; }
+.ff .str-tekst p { margin-top: 16px; }
+.ff .str-tekst table { margin-top: 26px; border-collapse: collapse; width: 100%; max-width: 340px; font-size: 17px; }
+.ff .str-tekst th, .ff .str-tekst td { padding: 10px 0; border-bottom: 1px solid #d3dbd4; text-align: left; font-weight: 500; }
+.ff .str-tekst td { text-align: right; font-variant-numeric: tabular-nums; }
+.ff .str-tegning { position: relative; width: 100%; max-width: 420px; aspect-ratio: 5 / 7; justify-self: center; }
+.ff .ark {
+  position: absolute; left: 0; bottom: 0;
+  background: #fbfaf5; box-shadow: inset 0 0 0 1.5px var(--vegg), 0 6px 14px -8px rgba(20,35,34,0.5);
+}
+.ff .ark span { position: absolute; top: 8px; right: 10px; font-size: 13px; color: var(--vegg); font-weight: 600; white-space: nowrap; }
+
+.ff .sporsmal h2 { margin-bottom: 20px; }
+.ff .sporsmal details { border-bottom: 1px solid #d3dbd4; max-width: 760px; }
+.ff .sporsmal summary { cursor: pointer; padding: 18px 0; font-weight: 600; font-size: 18px; list-style-position: outside; }
+.ff .sporsmal details p { padding: 0 0 20px; }
+.ff .sporsmal a { text-underline-offset: 3px; }
+
+.ff .bunn {
+  background: var(--blekk); color: #cfd8d2;
+  padding: 40px clamp(20px, 5vw, 64px);
+  display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: baseline; justify-content: space-between;
+}
+.ff .bunn nav { display: flex; flex-wrap: wrap; gap: 10px 26px; font-size: 15px; }
+.ff .bunn nav a { text-decoration: none; }
+.ff .bunn nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 860px) {
+  .ff .atelier { grid-template-columns: 1fr; grid-template-areas: "intro" "ramme" "verktoy"; }
+  .ff .ramme-kol { position: static; margin-top: 32px; }
+  .ff .ramme { width: min(100%, 340px); }
+  .ff .verktoy { max-width: none; }
+  .ff .fakta-rutenett, .ff .storrelser { grid-template-columns: 1fr; }
+  .ff .str-tegning { max-width: 300px; justify-self: start; }
+  .ff .skjul-mobil { display: none; }
+}
+@media (max-width: 480px) {
+  .ff { font-size: 16px; }
+  .ff .stiler { grid-template-columns: 1fr; }
+  .ff .nav-lenker { gap: 12px; font-size: 14px; }
+  .ff .kurv { padding: 6px 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff .lerret img.ferdig-bilde, .ff .pensel::after { animation: none; }
+}
+`;

@@ -9,6 +9,7 @@ const PRODUCTS = PRODUKTER.map(p => p.cjId);
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: BASE, lastModified: new Date(), changeFrequency: 'weekly', priority: 1 },
+    { url: `${BASE}/tilbehor`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.8 },
     { url: `${BASE}/om-oss`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.8 },
     { url: `${BASE}/blogg`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.7 },
     ...ARTIKLER.map(a => ({

@@ -83,6 +83,13 @@ export default function Vilkar() {
         </div>
 
         <div className="rsection">
+          <h2 className="rsection-title">{T ? 'Personal pet portraits' : 'Personlige dyreportretter'}</h2>
+          <p>{T ? 'A portrait is created from the photo you upload and printed to order. You see the finished portrait before you pay.' : 'Et portrett lages ut fra bildet du laster opp, og trykkes på bestilling. Du ser det ferdige portrettet før du betaler.'}</p>
+          <p>{T ? 'Because portraits are made to your own specifications, they are exempt from the right of withdrawal (Norwegian Right of Withdrawal Act section 22 e). Your right to complain about defects, misprints or transport damage applies as usual, and we will send a new print or refund you.' : 'Fordi portretter fremstilles etter dine egne spesifikasjoner, er de unntatt angreretten (angrerettloven § 22 bokstav e). Retten til å reklamere på feil, trykkfeil eller transportskade gjelder som vanlig, og vi sender da nytt trykk eller refunderer kjøpesummen.'}</p>
+          <p>{T ? 'You must have the right to use the photo you upload. Upload only photos of animals, not of people.' : 'Du må ha rett til å bruke bildet du laster opp. Last bare opp bilder av dyr, ikke av personer.'}</p>
+        </div>
+
+        <div className="rsection">
           <h2 className="rsection-title">{T ? 'Complaints' : 'Reklamasjon'}</h2>
           <p>{T ? 'You have a 2-year right to complain. If you receive a defective or incorrect product, contact us at contact.fjordfur@gmail.com with a photo.' : 'Du har 2 års reklamasjonsrett i henhold til forbrukerkjøpsloven. Mottar du et defekt eller feil produkt, kontakt oss på contact.fjordfur@gmail.com med bilde av produktet.'}</p>
           <p>{T ? 'We will send a replacement or issue a full refund at no cost to you.' : 'Vi sender nytt produkt eller refunderer kjøpesummen uten kostnad for deg.'}</p>

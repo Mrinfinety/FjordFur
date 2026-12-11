@@ -23,7 +23,7 @@ function LangToggle({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
 
 export default function HandlekurvSide() {
   const { lang, setLang } = useLanguage();
-  const [handlekurv, setHandlekurv] = useState<{ id: number; name: string; nameEn?: string; price: number; cjId: string; variantId: string; quantity: number }[]>([]);
+  const [handlekurv, setHandlekurv] = useState<{ id: number; name: string; nameEn?: string; price: number; cjId?: string; variantId?: string; portrettId?: string; format?: string; bilde?: string; quantity: number }[]>([]);
   const [betaler, setBetaler] = useState(false);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export default function HandlekurvSide() {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lang, items: handlekurv.map(item => ({ name: item.name, nameEn: item.nameEn, price: item.price, quantity: item.quantity, cjId: item.cjId, variantId: item.variantId })) }),
+        body: JSON.stringify({ lang, items: handlekurv }),
       });
       const data = await res.json();
       if (data.url) {
@@ -241,13 +241,14 @@ export default function HandlekurvSide() {
           <div className="empty-box">
             <div className="empty-icon">🛒</div>
             <p className="empty-text">{lang === 'en' ? 'Your cart is empty' : 'Handlekurven din er tom'}</p>
-            <a href="/" className="btn-shop">{lang === 'en' ? 'Browse products' : 'Se alle produkter'}</a>
+            <a href="/" className="btn-shop">{lang === 'en' ? 'Create a portrait' : 'Lag et portrett'}</a>
           </div>
         ) : (
           <div className="layout">
             <div className="items-box">
               {handlekurv.map((item, i) => (
                 <div key={i} className="item-row">
+                  {item.bilde && <img src={item.bilde} alt="" style={{ width: 54, height: 72, objectFit: 'cover', borderRadius: 3, flexShrink: 0 }} />}
                   <div className="item-name">{lang === 'en' ? (item.nameEn || item.name) : item.name}</div>
                   <div className="qty-ctrl">
                     <button className="qty-btn" onClick={() => endreAntall(i, -1)}>−</button>

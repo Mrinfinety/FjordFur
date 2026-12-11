@@ -1,83 +1,116 @@
 import Stripe from 'stripe';
+import { PRODUKTER } from '../../../lib/produkter';
+import {
+  hentFormat, hentStil, FRI_FRAKT_GRENSE, FRAKT_PRIS, LEVERINGSLAND, type PortrettPost,
+} from '../../../lib/portrett';
+import { kvHent } from '../../../lib/kv';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' as any });
 
+interface Linje {
+  navn: string;
+  pris: number;
+  antall: number;
+  bilde?: string;
+}
+
+function antallFra(verdi: unknown): number {
+  const n = Math.floor(Number(verdi));
+  return Number.isFinite(n) ? Math.min(Math.max(n, 1), 10) : 1;
+}
+
 export async function POST(req: Request) {
-  const { items, lang } = await req.json();
-  const en = lang === 'en';
-  const reqUrl = new URL(req.url);
-  const origin = `${reqUrl.protocol}//${reqUrl.host}`;
+  let inn: any;
+  try { inn = await req.json(); } catch { return Response.json({ error: 'Ugyldig forespørsel' }, { status: 400 }); }
 
-  const totalNok = items.reduce((sum: number, item: any) => sum + item.price * item.quantity, 0);
-  const fraktNok = totalNok >= 499 ? 0 : 99;
+  const en = inn?.lang === 'en';
+  const items: any[] = Array.isArray(inn?.items) ? inn.items.slice(0, 20) : [];
+  if (items.length === 0) return Response.json({ error: 'Handlekurven er tom' }, { status: 400 });
 
-  const lineItems = [
-    ...items.map((item: { name: string; nameEn?: string; price: number; quantity: number }) => ({
-      price_data: {
-        currency: 'nok',
-        product_data: { name: en ? (item.nameEn || item.name) : item.name },
-        unit_amount: item.price * 100,
-      },
-      quantity: item.quantity,
-    })),
-    ...(fraktNok > 0 ? [{
-      price_data: {
-        currency: 'nok',
-        product_data: { name: en ? 'Shipping' : 'Frakt' },
-        unit_amount: fraktNok * 100,
-      },
-      quantity: 1,
-    }] : []),
-  ];
+  // Navn og pris hentes alltid fra serverens egne data. Det nettleseren sender om
+  // pris blir ignorert.
+  const linjer: Linje[] = [];
+  const cjItems: { vid: string; qty: number; name: string }[] = [];
+  const portrettItems: { id: string; f: string; qty: number }[] = [];
+
+  for (const item of items) {
+    const antall = antallFra(item?.quantity);
+
+    if (item?.portrettId) {
+      const format = hentFormat(String(item.format));
+      const post = /^[a-z0-9]{6,20}$/.test(String(item.portrettId))
+        ? await kvHent<PortrettPost>(`portrett:${item.portrettId}`)
+        : null;
+      if (!format || !post) {
+        return Response.json({ error: en ? 'A portrait in your cart has expired. Please create it again.' : 'Et portrett i handlekurven er utløpt. Lag det på nytt.' }, { status: 400 });
+      }
+      const stil = hentStil(post.stil);
+      linjer.push({
+        navn: en
+          ? `Pet portrait, ${stil?.navnEn.toLowerCase()} – poster ${format.navn}`
+          : `Dyreportrett, ${stil?.navn.toLowerCase()} – plakat ${format.navn}`,
+        pris: format.pris,
+        antall,
+        bilde: post.forhandsvisning.startsWith('https://') ? post.forhandsvisning : undefined,
+      });
+      portrettItems.push({ id: post.id, f: format.id, qty: antall });
+      continue;
+    }
+
+    const produkt = PRODUKTER.find(p => p.cjId === String(item?.cjId));
+    const vid = String(item?.variantId || '');
+    if (!produkt || !/^[A-Za-z0-9-]{6,40}$/.test(vid)) {
+      return Response.json({ error: en ? 'Unknown product in cart' : 'Ukjent produkt i handlekurven' }, { status: 400 });
+    }
+    if (produkt.tillatte_vider && !produkt.tillatte_vider.includes(vid)) {
+      return Response.json({ error: en ? 'Unknown product variant' : 'Ukjent variant' }, { status: 400 });
+    }
+    const navn = en ? produkt.navnEn : produkt.navn;
+    linjer.push({ navn, pris: produkt.pris, antall });
+    cjItems.push({ vid, qty: antall, name: navn.slice(0, 40) });
+  }
+
+  const cjMeta = JSON.stringify(cjItems);
+  const portrettMeta = JSON.stringify(portrettItems);
+  if (cjMeta.length > 500 || portrettMeta.length > 500) {
+    return Response.json({ error: en ? 'Too many different items in one order' : 'For mange ulike varer i én bestilling' }, { status: 400 });
+  }
+
+  const totalNok = linjer.reduce((sum, l) => sum + l.pris * l.antall, 0);
+  const fraktNok = totalNok >= FRI_FRAKT_GRENSE ? 0 : FRAKT_PRIS;
+  const origin = new URL(req.url).origin;
 
   const session = await stripe.checkout.sessions.create({
     phone_number_collection: { enabled: true },
     locale: en ? 'en' : 'nb',
-    line_items: lineItems,
+    line_items: [
+      ...linjer.map(l => ({
+        price_data: {
+          currency: 'nok',
+          product_data: { name: l.navn, ...(l.bilde ? { images: [l.bilde] } : {}) },
+          unit_amount: l.pris * 100,
+        },
+        quantity: l.antall,
+      })),
+      ...(fraktNok > 0 ? [{
+        price_data: {
+          currency: 'nok',
+          product_data: { name: en ? 'Shipping' : 'Frakt' },
+          unit_amount: fraktNok * 100,
+        },
+        quantity: 1,
+      }] : []),
+    ],
     metadata: {
-      lang: lang || 'no',
-      cj_items: JSON.stringify(items.map((item: any) => ({
-        vid: item.variantId,
-        qty: item.quantity,
-        name: en ? (item.nameEn || item.name) : item.name,
-      }))),
+      lang: en ? 'en' : 'no',
+      cj_items: cjMeta,
+      portrett_items: portrettMeta,
     },
     mode: 'payment',
-    shipping_address_collection: {
-      allowed_countries: [
-        'AC','AD','AE','AG','AL','AM','AO','AR','AT','AU','AW','AZ',
-        'BA','BB','BD','BE','BF','BG','BH','BI','BJ','BM','BN','BO','BR','BS','BT','BW','BY','BZ',
-        'CA','CD','CF','CG','CH','CI','CK','CL','CM','CN','CO','CR','CV','CW','CY','CZ',
-        'DE','DJ','DK','DM','DO','DZ',
-        'EC','EE','EG','ES','ET',
-        'FI','FJ','FK','FO','FR',
-        'GA','GB','GD','GE','GH','GI','GL','GM','GN','GQ','GR','GT','GW','GY',
-        'HK','HN','HR','HT','HU',
-        'ID','IE','IL','IN','IQ','IS','IT',
-        'JM','JO','JP',
-        'KE','KG','KH','KI','KM','KN','KR','KW','KY','KZ',
-        'LA','LB','LC','LI','LK','LR','LS','LT','LU','LV','LY',
-        'MA','MC','MD','ME','MG','MK','ML','MM','MN','MO','MR','MS','MT','MU','MV','MW','MX','MY','MZ',
-        'NA','NC','NE','NG','NI','NL','NO','NP','NR','NZ',
-        'OM',
-        'PA','PE','PF','PG','PH','PK','PL','PR','PS','PT','PY',
-        'QA',
-        'RO','RS','RW',
-        'SA','SB','SC','SE','SG','SI','SK','SL','SM','SN','SR','ST','SV','SX','SZ',
-        'TC','TD','TG','TH','TJ','TL','TM','TN','TO','TR','TT','TV','TW','TZ',
-        'UA','UG','US','UY','UZ',
-        'VC','VE','VN','VU',
-        'WS',
-        'XK',
-        'YE',
-        'ZA','ZM','ZW',
-      ],
-    },
+    shipping_address_collection: { allowed_countries: [...LEVERINGSLAND] },
     success_url: `${origin}/takk`,
-    cancel_url: origin,
+    cancel_url: `${origin}/handlekurv`,
   });
 
   return Response.json({ url: session.url });
 }
-
-

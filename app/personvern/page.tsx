@@ -94,6 +94,13 @@ export default function Personvern() {
         </div>
 
         <div className="rsection">
+          <h2 className="rsection-title">{T ? 'Photos you upload for a portrait' : 'Bilder du laster opp til portrett'}</h2>
+          <p>{T ? 'When you create a portrait, the photo you upload is sent to our provider of AI image services (currently Vercel and OpenAI) solely to produce the portrait. We do not store the photo after the portrait is made.' : 'Når du lager et portrett, sendes bildet du laster opp til vår leverandør av KI-bildetjenester (i dag Vercel og OpenAI) utelukkende for å lage portrettet. Vi lagrer ikke bildet etter at portrettet er laget.'}</p>
+          <p>{T ? 'The finished portrait is stored for 30 days so that you can order it, and is then deleted automatically. If you order a print, the print file and your delivery address are shared with our print partner Gelato in order to produce and ship the poster.' : 'Det ferdige portrettet lagres i 30 dager slik at du kan bestille det, og slettes deretter automatisk. Bestiller du trykk, deles trykkfilen og leveringsadressen din med trykkeriet Gelato for å produsere og sende plakaten.'}</p>
+          <p>{T ? 'To limit misuse we count how many portraits are created from each IP address per day. This count is deleted after 24 hours.' : 'For å hindre misbruk teller vi hvor mange portretter som lages fra hver IP-adresse per døgn. Tellingen slettes etter 24 timer.'}</p>
+        </div>
+
+        <div className="rsection">
           <h2 className="rsection-title">{T ? 'How long we store data' : 'Hvor lenge lagrer vi dataene'}</h2>
           <p>{T ? 'Order data (name, address, email) is stored for 5 years in accordance with Norwegian accounting law.' : 'Ordredata (navn, adresse, e-post) lagres i 5 år i henhold til bokføringsloven.'}</p>
           <p>{T ? 'Other email correspondence is deleted after 3 years.' : 'Øvrige henvendelser via e-post slettes etter 3 år.'}</p>
