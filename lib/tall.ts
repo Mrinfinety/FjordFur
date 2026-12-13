@@ -16,12 +16,37 @@ export const HENDELSER = [
   'kasse_startet',   // kunden gikk til betaling
   'kjop',            // betalt ordre
   'omsetning_kr',    // sum betalt, i hele kroner
+
+  // Hva som velges når et portrett legges i handlekurven (meldes av nettleseren).
+  'vare_ramme_50x70',
+  'vare_lerret_50x70',
+  'vare_ramme_30x40',
+  'vare_lerret_30x40',
+  'tillegg_digital', // digital fil krysset av
+  'tillegg_ekstra',  // ett lerret til krysset av
+  'tekst_brukt',     // navn skrevet på innrammet portrett
+
+  // Samme tall per inngang, så testen kan leses for forsiden, gavesiden og minnesiden hver for seg.
+  'kurv_forside',
+  'kurv_gave',
+  'kurv_minne',
+  'kjop_forside',    // betalt ordre der portrettet ble lagt i kurven fra forsiden
+  'kjop_gave',
+  'kjop_minne',
 ] as const;
 
 export type Hendelse = (typeof HENDELSER)[number];
 
 /** Hendelser nettleseren selv får melde inn. Resten telles på serveren. */
-export const FRA_NETTLESER: Hendelse[] = ['besok', 'besok_gave', 'besok_minne', 'bilde_valgt', 'lagt_i_kurv'];
+export const FRA_NETTLESER: Hendelse[] = [
+  'besok', 'besok_gave', 'besok_minne', 'bilde_valgt', 'lagt_i_kurv',
+  'vare_ramme_50x70', 'vare_lerret_50x70', 'vare_ramme_30x40', 'vare_lerret_30x40',
+  'tillegg_digital', 'tillegg_ekstra', 'tekst_brukt',
+  'kurv_forside', 'kurv_gave', 'kurv_minne',
+];
+
+/** Inngangene testen leses per: forsiden, gavesiden og minnesiden. */
+export type Inngang = 'forside' | 'gave' | 'minne';
 
 const LAGRES = 400 * 24 * 3600;
 
